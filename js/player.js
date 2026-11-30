@@ -2,7 +2,7 @@
 
 import { updateVideo } from './db.js';
 import { loadSettings, saveSettings, setLastVideoId } from './storage.js';
-import { formatTime, throttle } from './util.js';
+import { formatTime, throttle, uuid } from './util.js';
 import { toast } from './ui.js';
 import { embedUrl, isPortraitEmbed } from './online.js';
 
@@ -21,6 +21,8 @@ const SEEK_STEP = 5; // seconds
 const VOLUME_STEP = 0.1;
 const RESUME_MIN = 5; // only resume if more than 5 s in and more than 5 s from the end
 const CONTROLS_HIDE_MS = 2500;
+const HEARTBEAT_MS = 60000;
+const MAX_TICK = 1.5; // a timeupdate jump larger than this × playbackRate is a seek, not playback
 
 let els = null;
 let current = null; // record being played
@@ -28,10 +30,23 @@ let objectUrl = null;
 let scrubbing = false;
 let hideTimer = null;
 let onClose = () => {};
+let onPlaybackEvent = () => {};
+
+// Watch accounting for the current open (one "session" per open).
+const watch = {
+  sessionId: null,
+  openedAt: 0,
+  lastTime: null, // last currentTime seen while playing; null while paused or after a seek
+  pending: 0, // played seconds not yet reported
+  played: 0, // played seconds this session
+  maxPosition: 0,
+  timer: null,
+};
 
 export function initPlayer(elements, options = {}) {
   els = elements;
   onClose = options.onClose || onClose;
+  onPlaybackEvent = options.onPlaybackEvent || onPlaybackEvent;
   const { video, dialog, stage } = els;
 
   els.playBtn.innerHTML = ICON.play;
@@ -71,8 +86,31 @@ export function initPlayer(elements, options = {}) {
   });
 
   // --- Video events
-  video.addEventListener('play', () => { els.playBtn.innerHTML = ICON.pause; els.playBtn.setAttribute('aria-label', 'Pause'); scheduleHide(); });
-  video.addEventListener('pause', () => { els.playBtn.innerHTML = ICON.play; els.playBtn.setAttribute('aria-label', 'Play'); showControls(); savePosition.flush?.(); });
+  video.addEventListener('play', () => {
+    els.playBtn.innerHTML = ICON.pause;
+    els.playBtn.setAttribute('aria-label', 'Pause');
+    scheduleHide();
+    watch.lastTime = video.currentTime;
+    emit('play');
+  });
+  video.addEventListener('pause', () => {
+    els.playBtn.innerHTML = ICON.play;
+    els.playBtn.setAttribute('aria-label', 'Play');
+    showControls();
+    savePosition.flush?.();
+    if (!current || video.ended) return; // 'ended' reports its own heartbeat
+    accumulate();
+    watch.lastTime = null;
+    emit('pause');
+    heartbeat();
+  });
+  video.addEventListener('seeking', () => {
+    accumulate();
+    watch.lastTime = null;
+  });
+  video.addEventListener('seeked', () => {
+    if (!video.paused) watch.lastTime = video.currentTime;
+  });
   video.addEventListener('loadedmetadata', onLoadedMetadata);
   video.addEventListener('durationchange', updateDuration);
   video.addEventListener('timeupdate', onTimeUpdate);
@@ -81,6 +119,7 @@ export function initPlayer(elements, options = {}) {
   video.addEventListener('ended', onEnded);
   video.addEventListener('error', () => {
     if (!current) return;
+    emit('error', { message: video.error?.message || 'Media error', code: video.error?.code || 0 });
     toast('This video could not be played. The file may be missing, blocked by the host, or in an unsupported format.', 'error', 6000);
   });
   video.addEventListener('click', togglePlay);
@@ -103,6 +142,11 @@ export function initPlayer(elements, options = {}) {
 
   // --- Cleanup when the dialog closes (close button, Escape, or programmatic)
   dialog.addEventListener('close', cleanup);
+
+  // --- Report watch progress when the page is hidden (tab switch, app switch, unload)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden' && current) heartbeat();
+  });
 }
 
 export function isOpen() {
@@ -117,6 +161,7 @@ export async function openVideo(record) {
   current = record;
   els.title.textContent = record.title || 'Untitled';
   setLastVideoId(record.id);
+  startWatch();
 
   if (record.embed) {
     stage.classList.add('mode-embed');
@@ -229,6 +274,7 @@ function updateDuration() {
 
 function onTimeUpdate() {
   const { video } = els;
+  accumulate();
   if (!scrubbing) {
     els.seek.value = String(video.currentTime);
     paintRange(els.seek);
@@ -243,7 +289,8 @@ const savePosition = throttle((time) => {
   const rounded = Math.floor(time);
   if (rounded === Math.floor(current.lastPosition || 0)) return;
   current.lastPosition = rounded;
-  updateVideo(current.id, { lastPosition: rounded }).catch(() => {});
+  current.positionAt = Date.now();
+  updateVideo(current.id, { lastPosition: rounded, positionAt: current.positionAt }).catch(() => {});
 }, 5000);
 
 function updateBuffered() {
@@ -266,9 +313,83 @@ function onVolumeChange() {
 function onEnded() {
   if (current && !current.embed) {
     current.lastPosition = 0;
-    updateVideo(current.id, { lastPosition: 0 }).catch(() => {});
+    current.positionAt = Date.now();
+    updateVideo(current.id, { lastPosition: 0, positionAt: current.positionAt }).catch(() => {});
+    heartbeat({ ended: true });
+    watch.lastTime = null;
   }
   showControls();
+}
+
+// ---------------------------------------------------------------------------
+// Watch accounting: only time actually played counts (no seeks, no paused time).
+
+function startWatch() {
+  stopWatch();
+  watch.sessionId = uuid();
+  watch.openedAt = Date.now();
+  watch.lastTime = null;
+  watch.pending = 0;
+  watch.played = 0;
+  watch.maxPosition = 0;
+  // Embeds hide their playback time, so they only report open and close.
+  if (!current.embed) watch.timer = setInterval(() => heartbeat(), HEARTBEAT_MS);
+  emit('open');
+}
+
+function stopWatch() {
+  clearInterval(watch.timer);
+  watch.timer = null;
+}
+
+function accumulate() {
+  if (!current || current.embed || !els) return;
+  const { video } = els;
+  const now = video.currentTime;
+  if (watch.lastTime !== null && !video.seeking) {
+    const delta = now - watch.lastTime;
+    if (delta > 0 && delta <= MAX_TICK * (video.playbackRate || 1)) {
+      watch.pending += delta;
+      watch.played += delta;
+    }
+  }
+  watch.lastTime = video.paused ? null : now;
+  if (now > watch.maxPosition) watch.maxPosition = now;
+}
+
+/** Reports played seconds since the last heartbeat (embeds report only that they are open). */
+function heartbeat(extra = {}) {
+  if (!current) return;
+  accumulate();
+  const delta = watch.pending;
+  watch.pending = 0;
+  emit('heartbeat', { delta, ...extra });
+}
+
+function emit(type, extra = {}) {
+  if (!current) return;
+  const video = els.video;
+  const duration = current.embed ? null : Number.isFinite(video.duration) ? video.duration : current.duration || null;
+  try {
+    onPlaybackEvent({
+      type,
+      sessionId: watch.sessionId,
+      record: current,
+      kind: current.embed ? 'embed' : 'video',
+      position: current.embed ? null : video.currentTime || 0,
+      duration,
+      played: watch.played,
+      maxPosition: watch.maxPosition,
+      openSeconds: (Date.now() - watch.openedAt) / 1000,
+      rate: video.playbackRate || 1,
+      muted: video.muted,
+      fullscreen: document.fullscreenElement === els.stage,
+      pip: document.pictureInPictureElement === video,
+      ...extra,
+    });
+  } catch (err) {
+    console.warn('onPlaybackEvent failed:', err);
+  }
 }
 
 function paintRange(input) {
@@ -402,8 +523,14 @@ function cleanup({ keepOpen = false } = {}) {
   clearTimeout(hideTimer);
   if (current && !current.embed && !video.ended) {
     const pos = Math.floor(video.currentTime || 0);
-    if (pos > 0) updateVideo(current.id, { lastPosition: pos }).catch(() => {});
+    if (pos > 0) updateVideo(current.id, { lastPosition: pos, positionAt: Date.now() }).catch(() => {});
   }
+  if (current) {
+    heartbeat();
+    const duration = Number.isFinite(video.duration) ? video.duration : current.duration;
+    emit('close', { completed: !current.embed && !!duration && watch.maxPosition >= duration * 0.9 });
+  }
+  stopWatch();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {});
 

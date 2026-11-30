@@ -1,0 +1,42 @@
+# Reelio API (Cloudflare Worker + D1). See worker/README.md for setup.
+# Nothing secret belongs in this file: secrets are set with `npx wrangler secret put <NAME>`
+# (CLOUDINARY_API_SECRET, SESSION_SECRET) and, for local development, in worker/.dev.vars (gitignored).
+
+name = "reelio-api"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "reelio"
+# Paste the id printed by `npx wrangler d1 create reelio`.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+[vars]
+# Comma-separated origins allowed to call the API. "http://localhost:*" allows any local port.
+ALLOWED_ORIGINS = "https://<your-github-user>.github.io,http://localhost:*,http://127.0.0.1:*"
+# Google OAuth client id (type Web), same value as GOOGLE_CLIENT_ID in js/config.js.
+GOOGLE_CLIENT_ID = ""
+# Comma-separated admin emails (see the visitor report and the all-users audit tab).
+ADMIN_EMAILS = ""
+CLOUDINARY_CLOUD_NAME = "jdef8ixr"
+# Public API key from the Cloudinary console (API Keys). The matching secret is a Worker secret.
+CLOUDINARY_API_KEY = ""
+MAX_UPLOAD_BYTES = "104857600"
+DAILY_UPLOAD_LIMIT = "20"
+DAILY_UPLOAD_BYTES = "1073741824"
+IP_RETENTION_DAYS = "30"
+RETENTION_DAYS = "180"
+
+# Nightly maintenance: analytics rollup, IP clearing, retention, stale uploads (UTC).
+[triggers]
+crons = ["15 0 * * *"]
+
+# Per-IP rate limit for the open endpoints (/t/*, /watch/heartbeat, /auth/google). Optional: the Worker
+# runs without it. Requires a Workers Rate Limiting namespace; any unique integer works as namespace_id.
+[[unsafe.bindings]]
+name = "RATE_LIMITER"
+type = "ratelimit"
+namespace_id = "1001"
+simple = { limit = 120, period = 60 }

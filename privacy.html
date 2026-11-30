@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy notice · Reelio</title>
+  <link rel="icon" href="./assets/icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./css/base.css">
+  <link rel="stylesheet" href="./css/layout.css">
+  <link rel="stylesheet" href="./css/components.css">
+  <style>
+    .doc { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; display: flex; flex-direction: column; gap: 14px; }
+    .doc h2 { font-size: 1.15rem; margin-top: 18px; }
+    .doc ul { list-style: disc; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; }
+    .doc p, .doc li { line-height: 1.6; }
+    .doc .data-table { margin: 4px 0; }
+  </style>
+  <script type="module">
+    import { loadSettings } from './js/storage.js';
+    if (loadSettings().theme === 'light') document.documentElement.dataset.theme = 'light';
+  </script>
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="./">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <rect x="2" y="4" width="20" height="16" rx="3" fill="var(--accent)"/>
+        <path d="M10 8.5v7l6-3.5-6-3.5z" fill="#fff"/>
+      </svg>
+      <h1>Reelio</h1>
+    </a>
+    <div class="toolbar"><a class="btn" href="./">Back to library</a></div>
+  </header>
+
+  <main class="doc">
+    <h1>Privacy notice</h1>
+    <p class="muted">Last updated: 30 November 2026</p>
+
+    <p>Reelio is a video library that runs in your browser. This notice explains what is stored, where, why, for how long, and how to remove it. Some features (cloud uploads, sign-in, analytics) are only active when the site owner has configured them.</p>
+
+    <h2>1. Stored only in your browser</h2>
+    <ul>
+      <li>Videos you save to <strong>This browser</strong>, their thumbnails, titles and resume positions (IndexedDB).</li>
+      <li>Player settings, theme, your analytics choice and a random visitor id if you allowed analytics (localStorage).</li>
+    </ul>
+    <p>This data never leaves your device. Clearing the site's data in your browser removes it.</p>
+
+    <h2>2. Cloud uploads (Cloudinary)</h2>
+    <p>If you choose <strong>Cloud</strong> when uploading, the video file is stored by Cloudinary and streamed from there. Cloudinary also receives your IP address and browser details as part of the upload request. When you are signed in, you can delete cloud videos from the app at any time and the file is removed from Cloudinary. Uploads made without signing in can only be removed from the app for about 10 minutes; after that, ask the site owner.</p>
+
+    <h2>3. Signed-in accounts (Google sign-in, Cloudflare)</h2>
+    <p>If you sign in with Google, the site's server (a Cloudflare Worker with a Cloudflare D1 database) stores:</p>
+    <ul>
+      <li>your Google account id, email, name and profile picture URL;</li>
+      <li>videos you add to your account (titles, links, Cloudinary file ids) and your upload history, including failed uploads;</li>
+      <li>your watch history: which videos you opened, seconds actually played, resume position and whether you finished them;</li>
+      <li>a security audit log of account actions (sign-in, uploads, renames, deletes) with the time, your country and browser user agent, but not your IP address.</li>
+    </ul>
+    <p><strong>Why:</strong> to give you the same library and history on every device, to delete cloud files permanently, and to keep the service secure.</p>
+
+    <h2>4. Analytics (only if you allow them)</h2>
+    <p>On your first visit you are asked whether to allow analytics. Until you choose, or if you choose <em>No thanks</em>, or if your browser sends a Global Privacy Control or Do Not Track signal, only an anonymous counter is sent for each page load: the date, your country (derived from the request, not stored as an IP address) and whether you use a phone, tablet or computer. No id is created and nothing else is recorded.</p>
+    <p>If you choose <em>Allow analytics</em>, the following is recorded with a random visitor id:</p>
+    <table class="data-table">
+      <thead><tr><th>What</th><th>Details</th></tr></thead>
+      <tbody>
+        <tr><td>Visits</td><td>when you visit, how long you actively use the site, which page you land on, the referring site and campaign tags</td></tr>
+        <tr><td>Network and location</td><td>your IP address, approximate location (city, region, country, postal code, time zone, city-level coordinates) and internet provider, as provided by Cloudflare</td></tr>
+        <tr><td>Device</td><td>browser and version, operating system, device type and model, screen and window size, pixel density, languages, time zone, touch support, connection type, colour scheme, whether the app is installed</td></tr>
+        <tr><td>Activity</td><td>views opened, search length and match count (not the search text), filter and sort choices, videos opened and closed, seconds watched, uploads and links added (with title, size and result), renames, deletes and errors</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Why:</strong> to understand how the site is used, which videos are watched, and to find problems. No fingerprinting is used, and nothing is sold or shared for advertising. Only the site owner's admins can see this data, and every time an admin opens an individual visitor's details, that access is itself logged.</p>
+
+    <h2>5. How long data is kept</h2>
+    <ul>
+      <li>Raw IP addresses: <strong>30 days</strong>, then shortened (for example 203.0.113.0/24).</li>
+      <li>Analytics visits and events, watch sessions and the audit log: <strong>180 days</strong>.</li>
+      <li>Daily totals (counts with no personal data): kept indefinitely.</li>
+      <li>Account data and your library: until you delete them or your account.</li>
+    </ul>
+
+    <h2>6. Your choices and rights</h2>
+    <ul>
+      <li><strong>Change your analytics choice</strong> at any time under <em>Privacy settings</em> at the bottom of the library page.</li>
+      <li><strong>Delete your analytics data</strong> with <em>Delete my analytics data</em> in Privacy settings. If you are signed in, data linked to your account is deleted too.</li>
+      <li><strong>Delete your account</strong> from the account menu. This removes your account, your cloud videos (including the files on Cloudinary), your watch and upload history, your analytics data and your audit entries.</li>
+      <li>You can also ask the site owner for a copy of your data or for corrections.</li>
+    </ul>
+
+    <h2>7. Service providers</h2>
+    <ul>
+      <li><strong>GitHub Pages</strong> hosts the website files.</li>
+      <li><strong>Cloudflare</strong> runs the server and database (only when configured).</li>
+      <li><strong>Cloudinary</strong> stores and streams cloud-uploaded videos.</li>
+      <li><strong>Google</strong> provides sign-in. Embedded videos from YouTube, Vimeo, TikTok, Facebook, Instagram and Google Drive are loaded from those services under their own privacy policies.</li>
+    </ul>
+  </main>
+</body>
+</html>

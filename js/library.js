@@ -1,12 +1,13 @@
-// Library state and grid rendering: search, filter, sort, rename, delete.
+// Library state and grid rendering: search, filter, sort, rename, delete, "copy as default entry".
 
 import { getAllVideos, deleteVideo as dbDeleteVideo, updateVideo } from './db.js';
 import { formatTime, formatBytes, formatDate, escapeHtml, debounce } from './util.js';
 import { toast, confirmDialog, promptDialog } from './ui.js';
 import { providerLabel } from './online.js';
+import { canDeleteFromCloud, deleteByToken, seedIdFor } from './cloudinary.js';
 
 const PLACEHOLDER = './assets/thumbs/placeholder.svg';
-const SOURCE_LABEL = { bundled: 'Bundled', upload: 'Uploaded', online: 'Online' };
+const SOURCE_LABEL = { bundled: 'Bundled', upload: 'Uploaded', online: 'Online', cloud: 'Cloud' };
 
 const PLAY_SVG =
   '<svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>';
@@ -22,6 +23,10 @@ const thumbUrls = new Map(); // id -> object URL for Blob thumbnails
 let els = null;
 let onPlay = () => {};
 let onChange = () => {};
+let onEvent = () => {};
+// Server-side hooks injected by app.js for signed-in users. Each may throw to cancel the local change.
+//   rename(video, title), remove(video) → resolves true when the server also removed the Cloudinary file.
+let remote = { rename: null, remove: null };
 
 export function initLibrary(options) {
   els = {
@@ -36,24 +41,29 @@ export function initLibrary(options) {
   };
   onPlay = options.onPlay || onPlay;
   onChange = options.onChange || onChange;
+  onEvent = options.onEvent || onEvent;
+  remote = { ...remote, ...(options.remote || {}) };
 
   els.search.addEventListener(
     'input',
     debounce(() => {
       state.query = els.search.value.trim().toLowerCase();
-      render();
+      const shown = render();
+      if (state.query) reportSearch(state.query.length, shown);
     }, 150)
   );
   els.filterSource.addEventListener('change', () => {
     state.source = els.filterSource.value;
     render();
+    onEvent({ type: 'filter', detail: { value: state.source } });
   });
   els.sortOrder.addEventListener('change', () => {
     state.sort = els.sortOrder.value;
     render();
+    onEvent({ type: 'sort', detail: { value: state.sort } });
   });
 
-  // Event delegation for play / rename / delete.
+  // Event delegation for play / rename / delete / copy.
   els.grid.addEventListener('click', (event) => {
     const card = event.target.closest('.card');
     if (!card) return;
@@ -80,6 +90,9 @@ export function initLibrary(options) {
     true
   );
 }
+
+// Searches are reported once typing settles: only the query length and the number of matches, never the text.
+const reportSearch = debounce((length, matches) => onEvent({ type: 'search', detail: { length, matches } }), 1500);
 
 export async function refreshLibrary() {
   state.videos = await getAllVideos();
@@ -147,8 +160,12 @@ function metaLine(video) {
 function cardHtml(video) {
   const title = escapeHtml(video.title || 'Untitled');
   const duration = video.duration ? `<span class="card-duration">${formatTime(video.duration)}</span>` : '';
-  const badgeClass = `badge badge-${video.source}`;
-  const badge = SOURCE_LABEL[video.source] || video.source;
+  const badgeClass = `badge badge-${escapeHtml(video.source)}`;
+  const badge = escapeHtml(SOURCE_LABEL[video.source] || video.source);
+  const copyBtn =
+    video.source === 'cloud' && video.cloud?.publicId
+      ? '<button class="btn btn-sm" type="button" data-action="copy-default" title="Copy a data/library.json entry for this video">Copy as default</button>'
+      : '';
 
   return `
     <article class="card" data-id="${escapeHtml(video.id)}">
@@ -163,12 +180,14 @@ function cardHtml(video) {
         <div class="card-meta">${escapeHtml(metaLine(video))}</div>
         <div class="card-actions">
           <button class="btn btn-sm" type="button" data-action="rename">Rename</button>
+          ${copyBtn}
           <button class="btn btn-sm btn-danger" type="button" data-action="delete">Delete</button>
         </div>
       </div>
     </article>`;
 }
 
+/** Renders the grid; returns the number of visible videos. */
 function render() {
   const list = visibleVideos();
   els.grid.innerHTML = list.map(cardHtml).join('');
@@ -190,6 +209,22 @@ function render() {
       els.emptyText.textContent = 'Try a different search or clear the source filter.';
     }
   }
+  return list.length;
+}
+
+/** The ready-to-paste data/library.json entry for a cloud video. */
+function defaultEntryFor(video) {
+  const entry = { id: seedIdFor(video.cloud.publicId), title: video.title || video.cloud.publicId, cloudinary: video.cloud.publicId };
+  if (Number.isFinite(video.duration)) entry.duration = Math.round(video.duration);
+  return JSON.stringify(entry, null, 2);
+}
+
+function deleteMessage(video, cloudDeletable) {
+  const base = `"${video.title}" will be removed from your library.`;
+  if (video.source === 'upload') return `${base} The uploaded file will be removed from this browser.`;
+  if (video.source !== 'cloud') return base;
+  if (cloudDeletable) return `${base} The file will also be deleted from Cloudinary.`;
+  return `${base} The file stays in your Cloudinary account. Delete it from the Media Library (folder "reelio") if you no longer need it.`;
 }
 
 async function handleAction(action, id) {
@@ -200,28 +235,53 @@ async function handleAction(action, id) {
     const title = await promptDialog({ title: 'Rename video', label: 'New title', value: video.title || '' });
     if (!title || title === video.title) return;
     try {
+      if (remote.rename) await remote.rename(video, title);
       await updateVideo(id, { title });
       await refreshLibrary();
       toast('Title updated.', 'success');
+      onEvent({ type: 'video_renamed', videoRef: id, detail: { source: video.source } });
     } catch (err) {
       toast(`Could not rename: ${err.message}`, 'error');
     }
     return;
   }
 
+  if (action === 'copy-default') {
+    const text = defaultEntryFor(video);
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied. Paste it into data/library.json to show this video to every visitor.', 'success', 5000);
+    } catch {
+      // Clipboard access denied: show the entry so it can be selected and copied by hand.
+      await confirmDialog({ title: 'Copy this entry into data/library.json', message: text.replace(/\s*\n\s*/g, ' '), okText: 'Close' });
+    }
+    return;
+  }
+
   if (action === 'delete') {
-    const note = video.source === 'upload' ? ' The uploaded file will be removed from this browser.' : '';
+    // Signed-in users' signed uploads are destroyed by the server; unsigned ones only within the token window.
+    const serverDeletes = video.source === 'cloud' && !!video.cloud?.signed && !!remote.remove;
+    const tokenDeletes = video.source === 'cloud' && !video.cloud?.signed && canDeleteFromCloud(video.cloud);
     const ok = await confirmDialog({
       title: 'Delete video?',
-      message: `"${video.title}" will be removed from your library.${note}`,
+      message: deleteMessage(video, serverDeletes || tokenDeletes),
       okText: 'Delete',
       danger: true,
     });
     if (!ok) return;
     try {
+      if (remote.remove) await remote.remove(video);
+      if (tokenDeletes) {
+        try {
+          await deleteByToken(video.cloud.deleteToken);
+        } catch (err) {
+          toast(`The file could not be deleted from Cloudinary (${err.message}). Delete it in the Media Library.`, 'warning', 6000);
+        }
+      }
       await dbDeleteVideo(id);
       await refreshLibrary();
       toast('Video deleted.', 'success');
+      onEvent({ type: 'video_deleted', videoRef: id, detail: { source: video.source, cloudDeleted: serverDeletes || tokenDeletes } });
     } catch (err) {
       toast(`Could not delete: ${err.message}`, 'error');
     }

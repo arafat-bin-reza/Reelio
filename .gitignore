@@ -1,0 +1,9 @@
+# Never commit secrets (e.g. the Cloudinary API secret): deploy.yml publishes the whole repo root to GitHub Pages.
+.env
+.env.*
+node_modules/
+
+# Cloudflare Worker local state and local secrets (worker/.dev.vars holds SESSION_SECRET etc. for wrangler dev)
+.wrangler/
+worker/.wrangler/
+worker/.dev.vars

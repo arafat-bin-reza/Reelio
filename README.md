@@ -6,45 +6,72 @@ Reelio is a lightweight video player built with HTML, CSS, and JavaScript. Uploa
 
 - **Library grid** with thumbnails, duration, source badges, search, filter and sort.
 - **Custom player**: play/pause, seek with buffered indicator, volume, playback speed, picture‑in‑picture, fullscreen, keyboard shortcuts, and resume‑where‑you‑left‑off.
-- **Upload from your device**: file picker or drag‑and‑drop. Files are stored as Blobs in the browser's IndexedDB and never leave your machine.
+- **Upload from your device**: file picker or drag‑and‑drop. Choose **This browser** (the file is stored as a Blob in IndexedDB and never leaves your machine) or **Cloud** (the file is uploaded to Cloudinary, up to 100 MB, with progress, cancel and retry).
+- **Optional accounts** (Google sign-in through a small Cloudflare Worker): the same library and resume positions on every device, permanent cloud deletes, and a History view of what you watched and uploaded.
+- **Optional, consent-based analytics** with an admin-only visitor report (`admin.html`). Nothing is tracked unless the visitor allows it.
 - **Add online videos by URL**: direct MP4/WebM links play in the HTML5 player; YouTube, Vimeo, TikTok, Facebook, Instagram and Google Drive links play in an embedded player (public content only).
 - **Bundled videos** listed in `data/library.json` appear on first visit. Entries can be local or hosted video files, or links to any of the embed providers above.
 - Light / dark theme, storage usage meter, shareable `#video=<id>` links.
 
 ## How storage works
 
-GitHub Pages only serves static files, so there is no server to upload to. Everything you add is stored **in your browser**:
+GitHub Pages only serves static files. By default everything you add is stored **in your browser**; cloud uploads go to Cloudinary, and accounts, history and analytics need the optional Worker (see [worker/README.md](worker/README.md)):
 
 | Source   | What is stored                              | Where                 |
 |----------|---------------------------------------------|-----------------------|
-| Bundled  | URL + metadata from `data/library.json`      | IndexedDB             |
-| Online   | URL or provider video id + metadata          | IndexedDB             |
+| Bundled  | URL + metadata from `data/library.json` (or a Cloudinary video) | IndexedDB |
+| Online   | URL or provider video id + metadata          | IndexedDB (+ your account when signed in) |
 | Uploaded | The video file itself (Blob) + thumbnail     | IndexedDB             |
-| Settings | Volume, mute, speed, theme, last video       | localStorage          |
+| Cloud    | The video file on Cloudinary; a record pointing at it | Cloudinary + IndexedDB (+ your account when signed in) |
+| Settings | Volume, mute, speed, theme, upload destination, last video | localStorage |
 
-Uploaded videos are only available in the browser and device where you added them. Clearing site data removes them.
+Videos saved to *This browser* are only available in the browser and device where you added them; clearing site data removes them. Cloud videos uploaded while signed in follow your account to any device. Without signing in, a cloud video can be deleted from Cloudinary from the app only within about 10 minutes of uploading; after that, delete it in the Cloudinary Media Library (folder `reelio`).
+
+## Configuration
+
+All settings are public values in `js/config.js` (never put secrets there: the repo root is published):
+
+| Setting | Effect |
+|---|---|
+| `CLOUD_ENABLED`, `CLOUDINARY.cloudName`, `CLOUDINARY.uploadPreset` | Cloud uploads with an **unsigned** preset (no server). |
+| `CLOUDINARY.defaultTag` | Videos with this tag in Cloudinary become default videos for every visitor. |
+| `API_BASE`, `GOOGLE_CLIENT_ID` | Turn on the Worker: sign-in, signed uploads, sync, history, analytics, visitor report. Once set, cloud uploads require sign-in; delete the unsigned preset. |
+
+## Privacy
+
+When the Worker is configured, visitors see a consent banner. Before a choice, after *No thanks*, or with Global Privacy Control / Do Not Track, only an anonymous page-load counter is sent. With consent, visits, device, approximate location, IP address and what is watched and uploaded are recorded for the admin report (raw IPs for 30 days, other raw data for 180 days). Visitors can change their choice or delete their data under *Privacy settings*; see [privacy.html](privacy.html).
 
 ## Project structure
 
 ```
 index.html            # Single page: header, library grid, player and dialogs
-css/                  # base (tokens/reset), layout, components, player
+admin.html            # Admin-only visitor report
+privacy.html          # Privacy notice
+css/                  # base (tokens/reset), layout, components, player, admin
 js/
-  app.js              # Entry point: wiring, seeding, theme, storage meter, hash routing
+  app.js              # Entry point: wiring, seeding, theme, storage meter, hash routing, sync, consent
+  config.js           # Public configuration (Cloudinary, Worker URL, Google client id)
   db.js               # IndexedDB wrapper
   library.js          # Library state and grid rendering
-  player.js           # Custom player controls and keyboard shortcuts
-  upload.js           # File picker, drag-and-drop, validation
-  online.js           # URL parsing, YouTube/Vimeo embeds, Add URL dialog
+  player.js           # Custom player controls, keyboard shortcuts, watch-time accounting
+  upload.js           # File picker, drag-and-drop, validation, browser or cloud destination
+  online.js           # URL parsing, embed providers (YouTube, Vimeo, TikTok, Facebook, Instagram, Google Drive), Add URL dialog
+  cloudinary.js       # Cloudinary uploads, delivery/thumbnail URLs, tag listing
+  api.js              # The only module that calls the Worker
+  auth.js             # Google sign-in
+  analytics.js        # Consent, visitor/visit ids, events, watch heartbeats
+  history.js          # History dialog (signed-in users)
+  admin.js            # Visitor report page
   media.js            # Duration + thumbnail probe via a hidden <video>
-  storage.js          # localStorage settings
+  storage.js          # localStorage settings and client state
   ui.js               # Toasts, confirm and prompt dialogs
   util.js             # Formatting helpers
+worker/               # Optional Cloudflare Worker + D1 backend (see worker/README.md)
 data/library.json     # Bundled videos shown on first visit
 assets/               # Icons, thumbnails, bundled sample clip
 ```
 
-No build step and no dependencies. ES modules are loaded directly by the browser.
+No build step and no dependencies in the site. ES modules are loaded directly by the browser. Only `worker/` uses a tool (`npx wrangler`).
 
 ## Run locally
 
@@ -69,7 +96,7 @@ All asset paths are relative, so the app works from a repository sub‑path. The
 
 ## Adding your own bundled videos
 
-Edit `data/library.json`. Each entry needs a unique `id`, a `title` and a `url`, and optionally `thumbnail`, `duration` (seconds) and `mimeType`. The `url` can be:
+Edit `data/library.json`. Each entry needs a unique `id`, a `title` and a `url` (or a `cloudinary` public id, see below), and optionally `thumbnail`, `duration` (seconds) and `mimeType`. The `url` can be:
 
 - a direct video file, absolute (`https://example.com/clip.mp4`) or relative (`./assets/videos/clip.mp4`);
 - a YouTube or Vimeo link (`https://www.youtube.com/watch?v=...`, `https://youtu.be/...`, `https://vimeo.com/...`). These play in the embedded player. YouTube thumbnails are fetched automatically; for Vimeo supply a `thumbnail` or the placeholder is shown.
@@ -82,6 +109,14 @@ Edit `data/library.json`. Each entry needs a unique `id`, a `title` and a `url`,
   { "id": "vimeo-talk", "title": "Keynote", "url": "https://vimeo.com/76979871", "thumbnail": "https://example.com/keynote.jpg" }
 ]
 ```
+
+**Cloudinary-hosted defaults.** Instead of `url`, an entry can give the Cloudinary public id in `cloudinary`; the video URL and thumbnail are built from it (add `format` if the file is not MP4). Use the id convention `cloudinary-<publicId>` with `/` replaced by `-`. The **Copy as default** button on a cloud video's card copies a ready-made entry:
+
+```json
+{ "id": "cloudinary-reelio-intro", "title": "Intro", "cloudinary": "reelio/intro", "duration": 42 }
+```
+
+Alternatively, set `CLOUDINARY.defaultTag` in `js/config.js` (for example `reelio-default`), unrestrict *Resource list* under Cloudinary Settings → Security, and tag videos in the Media Library: they are added for every visitor without a commit. The title comes from the video's Caption, falling back to the file name. The resource list is public, so tag only videos meant to be public.
 
 Entries are added to a visitor's library once per browser, keyed by `id`. Changing an existing entry will not update libraries that already contain it; give it a new `id` instead. Keep files committed to the repo small; GitHub blocks files over 100 MB.
 

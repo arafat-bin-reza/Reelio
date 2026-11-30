@@ -1,13 +1,31 @@
-// Entry point: wires modules together, seeds bundled videos, handles theme, storage meter and hash routing.
+// Entry point: wires modules together, seeds bundled videos, handles theme, storage meter, hash routing,
+// and (when config.js enables them) cloud uploads, sign-in and library sync, analytics consent and history.
 
-import { openDB, getAllVideos, addVideo } from './db.js';
+import { openDB, getAllVideos, addVideo, putVideo, updateVideo, deleteVideo } from './db.js';
 import { loadSettings, saveSettings, getSeededIds, addSeededIds } from './storage.js';
 import { initLibrary, refreshLibrary, getVideoById } from './library.js';
 import { initPlayer, openVideo, closePlayer, isOpen as playerIsOpen } from './player.js';
-import { initUpload } from './upload.js';
+import { initUpload, refreshUploadTarget } from './upload.js';
 import { initUrlDialog, parseVideoUrl, makeEmbed, embedThumbnail } from './online.js';
-import { toast, closeOnBackdropClick } from './ui.js';
-import { formatBytes, $ } from './util.js';
+import { toast, confirmDialog, closeOnBackdropClick, wireCloseButtons } from './ui.js';
+import { formatBytes, escapeHtml, $ } from './util.js';
+import { CLOUD_ENABLED, CLOUDINARY, isCloudConfigured, isCloudListEnabled, isAuthConfigured, isApiConfigured } from './config.js';
+import { uploadToCloudinary, deliveryUrl, thumbnailUrl, listByTag, seedIdFor } from './cloudinary.js';
+import { initApi, request } from './api.js';
+import { initAuth, renderSignInButton, signOut, deleteAccount, getUser, isSignedIn } from './auth.js';
+import {
+  initAnalytics,
+  track,
+  trackError,
+  setPlaying,
+  watchHeartbeat,
+  needsConsentPrompt,
+  consentState,
+  privacySignal,
+  setConsentChoice,
+  deleteMyData,
+} from './analytics.js';
+import { initHistory, openHistory } from './history.js';
 
 const SEED_URL = './data/library.json';
 
@@ -28,7 +46,52 @@ function initTheme() {
 }
 
 // ---------------------------------------------------------------------------
-// Seed bundled videos from data/library.json (once per id, so user deletions stick)
+// Seed bundled videos from data/library.json (once per id, so user deletions stick),
+// plus optional Cloudinary videos carrying CLOUDINARY.defaultTag.
+
+/** Inserts seed entries not seen before in this browser. Returns the number added. */
+async function seedEntries(entries) {
+  const seeded = getSeededIds();
+  const existing = new Set((await getAllVideos()).map((v) => v.id));
+  const base = Date.now() - entries.length * 1000;
+  let added = 0;
+
+  for (const [i, entry] of entries.entries()) {
+    if (!entry?.id || (!entry.url && !entry.cloudinary) || seeded.has(entry.id) || existing.has(entry.id)) continue;
+
+    // `cloudinary: "<publicId>"` is a shortcut for a Cloudinary-hosted file: url and thumbnail are derived from it.
+    const url = entry.url || deliveryUrl(entry.cloudinary, entry.format);
+    // Seed entries may be direct files (absolute or relative like ./assets/videos/clip.mp4)
+    // or links to any supported embed provider. Embed links play in the iframe player like "online" videos do.
+    const embed = makeEmbed(parseVideoUrl(url));
+
+    const record = {
+      id: entry.id,
+      title: entry.title || entry.id,
+      source: 'bundled',
+      url,
+      embed,
+      blob: null,
+      mimeType: embed ? null : entry.mimeType || null,
+      size: null,
+      duration: Number.isFinite(entry.duration) ? entry.duration : null,
+      thumbnail: entry.thumbnail || (embed ? embedThumbnail(embed) : entry.cloudinary ? thumbnailUrl(entry.cloudinary) : null),
+      addedAt: base + i * 1000, // keep the order as "oldest first"
+      lastPosition: 0,
+    };
+    try {
+      await addVideo(record);
+      added += 1;
+    } catch (err) {
+      console.warn('Seed insert failed for', entry.id, err);
+    }
+  }
+  // Remember every seed id, even ones that already existed, so they are never re-added.
+  addSeededIds(entries.map((e) => e?.id).filter(Boolean));
+  return added;
+}
+
+let seedJsonIds = new Set();
 
 async function seedLibrary() {
   let entries;
@@ -41,43 +104,24 @@ async function seedLibrary() {
     return;
   }
   if (!Array.isArray(entries)) return;
+  seedJsonIds = new Set(entries.map((e) => e?.id).filter(Boolean));
+  await seedEntries(entries);
+}
 
-  const seeded = getSeededIds();
-  const existing = new Set((await getAllVideos()).map((v) => v.id));
-  const added = [];
-  const base = Date.now() - entries.length * 1000;
-
-  for (const [i, entry] of entries.entries()) {
-    if (!entry?.id || !entry.url || seeded.has(entry.id) || existing.has(entry.id)) continue;
-
-    // Seed entries may be direct files (absolute or relative like ./assets/videos/clip.mp4)
-    // or links to any supported embed provider. Embed links play in the iframe player like "online" videos do.
-    const embed = makeEmbed(parseVideoUrl(entry.url));
-
-    const record = {
-      id: entry.id,
-      title: entry.title || entry.id,
-      source: 'bundled',
-      url: entry.url,
-      embed,
-      blob: null,
-      mimeType: embed ? null : entry.mimeType || null,
-      size: null,
-      duration: Number.isFinite(entry.duration) ? entry.duration : null,
-      thumbnail: entry.thumbnail || (embed ? embedThumbnail(embed) : null),
-      addedAt: base + i * 1000, // keep the JSON order as "oldest first"
-      lastPosition: 0,
-    };
-    try {
-      await addVideo(record);
-      added.push(entry.id);
-    } catch (err) {
-      console.warn('Seed insert failed for', entry.id, err);
-    }
-  }
-  if (added.length) addSeededIds(added);
-  // Remember every seed id, even ones that already existed, so they are never re-added.
-  addSeededIds(entries.map((e) => e.id).filter(Boolean));
+/** Cloudinary tag pass. Runs after the first render so a slow list never delays startup. */
+async function seedFromCloudinaryTag() {
+  if (!isCloudListEnabled()) return;
+  const items = await listByTag(CLOUDINARY.defaultTag);
+  const entries = items
+    .map((item) => ({
+      id: seedIdFor(item.publicId),
+      title: item.caption || item.publicId.split('/').pop(),
+      cloudinary: item.publicId,
+      format: item.format,
+      duration: item.duration,
+    }))
+    .filter((entry) => !seedJsonIds.has(entry.id));
+  if (entries.length && (await seedEntries(entries))) await refreshLibrary();
 }
 
 // ---------------------------------------------------------------------------
@@ -124,6 +168,7 @@ async function playById(id) {
     return;
   }
   setHash(id);
+  track('view', { detail: { view: 'player' } });
   await openVideo(record);
 }
 
@@ -134,10 +179,375 @@ function routeFromHash() {
 }
 
 // ---------------------------------------------------------------------------
+// Cloud upload transport: signed through the Worker when signed in, else the unsigned preset.
+
+/** 'signed' | 'unsigned' | 'signin' (cloud needs sign-in first) | null (cloud off). */
+function cloudMode() {
+  if (!CLOUD_ENABLED) return null;
+  if (isAuthConfigured()) return isSignedIn() ? 'signed' : 'signin';
+  return isCloudConfigured() ? 'unsigned' : null;
+}
+
+async function cloudUpload(file, { onProgress, signal, meta }) {
+  if (cloudMode() === 'unsigned') return uploadToCloudinary(file, { onProgress, signal });
+
+  const signed = await request('/uploads/sign', { method: 'POST', body: meta });
+  try {
+    const info = await uploadToCloudinary(file, { onProgress, signal, signed });
+    const done = await request(`/uploads/${encodeURIComponent(meta.id)}/complete`, {
+      method: 'POST',
+      body: { publicId: info.publicId },
+    });
+    return {
+      ...info,
+      url: done?.url || info.url,
+      duration: done?.duration ?? info.duration,
+      bytes: done?.size ?? info.bytes,
+      deleteToken: null,
+      deleteTokenExpires: null,
+      signed: true,
+    };
+  } catch (err) {
+    const reason = err?.name === 'AbortError' ? 'cancelled' : String(err?.message || err).slice(0, 200);
+    request(`/uploads/${encodeURIComponent(meta.id)}/fail`, { method: 'POST', body: { error: reason } }).catch(() => {});
+    throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Server library sync (signed-in users). Records mirrored from the server carry `synced: true`.
+
+function serverToRecord(v, existing) {
+  return {
+    ...(existing || {}),
+    id: v.id,
+    title: v.title,
+    source: v.source,
+    url: v.url || null,
+    embed: v.embed || null,
+    blob: null,
+    mimeType: v.mimeType || null,
+    size: v.size ?? null,
+    duration: v.duration ?? existing?.duration ?? null,
+    thumbnail: v.thumbnail || (v.embed ? embedThumbnail(v.embed) : v.publicId ? thumbnailUrl(v.publicId) : null),
+    addedAt: v.createdAt || existing?.addedAt || Date.now(),
+    lastPosition: existing?.lastPosition || 0,
+    cloud: v.publicId ? { publicId: v.publicId, signed: true } : existing?.cloud,
+    synced: true,
+  };
+}
+
+async function fetchAll(path) {
+  const items = [];
+  let cursor = '';
+  for (let page = 0; page < 50; page += 1) {
+    const sep = path.includes('?') ? '&' : '?';
+    const data = await request(`${path}${cursor ? `${sep}cursor=${encodeURIComponent(cursor)}` : ''}`);
+    items.push(...(data?.items || []));
+    cursor = data?.nextCursor;
+    if (!cursor) break;
+  }
+  return items;
+}
+
+async function syncLibrary() {
+  if (!isSignedIn()) return;
+  try {
+    const [serverVideos, progress] = await Promise.all([fetchAll('/videos'), fetchAll('/watch/progress')]);
+    const local = new Map((await getAllVideos()).map((v) => [v.id, v]));
+    const serverIds = new Set();
+
+    for (const v of serverVideos) {
+      serverIds.add(v.id);
+      await putVideo(serverToRecord(v, local.get(v.id)));
+    }
+    // Deleted on another device.
+    for (const v of local.values()) {
+      if (v.synced && !serverIds.has(v.id)) await deleteVideo(v.id);
+    }
+    // Resume positions: take the server's when it is newer than this browser's.
+    for (const p of progress) {
+      const record = local.get(p.videoRef) || (serverIds.has(p.videoRef) ? { id: p.videoRef } : null);
+      if (!record) continue;
+      if ((p.lastWatchedAt || 0) > (record.positionAt || 0)) {
+        await updateVideo(p.videoRef, { lastPosition: p.lastPosition || 0, positionAt: p.lastWatchedAt }).catch(() => {});
+      }
+    }
+    await refreshLibrary();
+  } catch (err) {
+    console.warn('Library sync failed:', err);
+    if (err.status !== 401) toast(`Could not sync your library: ${err.message}`, 'warning');
+  }
+}
+
+/** On sign-out, remove this account's synced copies so the next person on this browser does not see them. */
+async function purgeSyncedRecords() {
+  for (const v of await getAllVideos()) {
+    if (v.synced) await deleteVideo(v.id);
+  }
+  await refreshLibrary();
+}
+
+async function onRecordAdded(record) {
+  if (record.source === 'online') {
+    let host = 'unknown';
+    try {
+      host = new URL(record.url).host;
+    } catch {
+      /* ignore */
+    }
+    track('url_added', { videoRef: record.id, detail: { provider: record.embed?.provider || 'direct', host } });
+    if (isSignedIn()) {
+      try {
+        await request('/videos', {
+          method: 'POST',
+          body: {
+            id: record.id,
+            title: record.title,
+            url: record.url,
+            duration: record.duration,
+            thumbnail: typeof record.thumbnail === 'string' ? record.thumbnail : null,
+          },
+        });
+        await updateVideo(record.id, { synced: true });
+      } catch (err) {
+        toast(`Saved in this browser only; it could not be added to your account (${err.message}).`, 'warning', 6000);
+      }
+    }
+  }
+  if (record.source === 'cloud' && record.cloud?.signed) await updateVideo(record.id, { synced: true }).catch(() => {});
+  await refreshLibrary();
+}
+
+const remoteHooks = {
+  rename: async (video, title) => {
+    if (video.synced && isSignedIn()) {
+      await request(`/videos/${encodeURIComponent(video.id)}`, { method: 'PATCH', body: { title } });
+    }
+  },
+  remove: async (video) => {
+    if (video.synced && isSignedIn()) {
+      await request(`/videos/${encodeURIComponent(video.id)}`, { method: 'DELETE' });
+      return true;
+    }
+    return false;
+  },
+};
+
+// ---------------------------------------------------------------------------
+// Account menu in the header
+
+function renderAccount(user) {
+  const slot = $('#account');
+  if (!isAuthConfigured()) {
+    slot.hidden = true;
+    return;
+  }
+  slot.hidden = false;
+  if (!user) {
+    slot.innerHTML = '<div id="signin-btn" class="signin-btn"></div>';
+    renderSignInButton($('#signin-btn'));
+    return;
+  }
+  const name = escapeHtml(user.name || user.email || 'Account');
+  const avatar = user.picture
+    ? `<img class="avatar" src="${escapeHtml(user.picture)}" alt="" referrerpolicy="no-referrer">`
+    : `<span class="avatar avatar-fallback" aria-hidden="true">${escapeHtml((user.name || user.email || '?').charAt(0).toUpperCase())}</span>`;
+  slot.innerHTML = `
+    <details class="menu">
+      <summary class="btn btn-icon menu-trigger" aria-label="Account menu" title="${name}">${avatar}</summary>
+      <div class="menu-panel" role="menu">
+        <div class="menu-head"><strong>${name}</strong>${user.email ? `<span class="muted">${escapeHtml(user.email)}</span>` : ''}</div>
+        <button type="button" class="menu-item" data-menu="history" role="menuitem">History</button>
+        ${user.isAdmin ? '<a class="menu-item" href="./admin.html" role="menuitem">Visitor report</a>' : ''}
+        <button type="button" class="menu-item" data-menu="privacy" role="menuitem">Privacy</button>
+        <button type="button" class="menu-item" data-menu="signout" role="menuitem">Sign out</button>
+        <button type="button" class="menu-item danger" data-menu="delete" role="menuitem">Delete account…</button>
+      </div>
+    </details>`;
+}
+
+function initAccountMenu() {
+  const slot = $('#account');
+  slot.addEventListener('click', async (event) => {
+    const item = event.target.closest('[data-menu]');
+    if (!item) return;
+    slot.querySelector('details')?.removeAttribute('open');
+    const action = item.dataset.menu;
+    if (action === 'history') {
+      track('view', { detail: { view: 'history' } });
+      openHistory({ isAdmin: !!getUser()?.isAdmin });
+    } else if (action === 'privacy') {
+      openPrivacy();
+    } else if (action === 'signout') {
+      await signOut();
+      toast('Signed out.', 'success');
+    } else if (action === 'delete') {
+      const ok = await confirmDialog({
+        title: 'Delete your account?',
+        message:
+          'This permanently deletes your account, your cloud videos (including the files on Cloudinary), your watch and upload history and your analytics data. Videos saved only in this browser are kept.',
+        okText: 'Delete account',
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await deleteAccount();
+        toast('Your account was deleted.', 'success');
+      } catch (err) {
+        toast(`Could not delete the account: ${err.message}`, 'error');
+      }
+    }
+  });
+  document.addEventListener('click', (event) => {
+    const menu = slot.querySelector('details[open]');
+    if (menu && !menu.contains(event.target)) menu.removeAttribute('open');
+  });
+}
+
+let lastUserId = null;
+
+async function onUserChanged(user) {
+  renderAccount(user);
+  refreshUploadTarget();
+  const id = user?.id || null;
+  if (id === lastUserId) return;
+  const previous = lastUserId;
+  lastUserId = id;
+  if (id) {
+    toast(`Signed in as ${user.name || user.email}.`, 'success');
+    track('sign_in');
+    await syncLibrary();
+  } else if (previous) {
+    await purgeSyncedRecords();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Privacy: consent banner and panel
+
+function updateConsentBanner() {
+  $('#consent-banner').hidden = !needsConsentPrompt();
+}
+
+function privacyStatusText() {
+  if (!isApiConfigured()) return 'This copy of Reelio does not collect any analytics. Everything stays in your browser.';
+  if (privacySignal()) return 'Your browser sends a Global Privacy Control or Do Not Track signal, so analytics are off.';
+  const state = consentState();
+  if (state === 'granted') return 'Analytics are on: visits, device, approximate location, IP address and what you watch and upload are recorded.';
+  if (state === 'denied') return 'Analytics are off. Only an anonymous visit counter (no id, no IP stored) is sent.';
+  return 'You have not chosen yet. Until you do, only an anonymous visit counter is sent.';
+}
+
+function openPrivacy() {
+  const dialog = $('#privacy-dialog');
+  const state = consentState();
+  $('#privacy-status').textContent = privacyStatusText();
+  const canChoose = isApiConfigured() && !privacySignal();
+  $('#privacy-allow').hidden = !canChoose || state === 'granted';
+  $('#privacy-deny').hidden = !canChoose || state === 'denied';
+  $('#privacy-delete').hidden = !isApiConfigured();
+  track('view', { detail: { view: 'privacy' } });
+  dialog.showModal();
+}
+
+function initPrivacy() {
+  const banner = $('#consent-banner');
+  const dialog = $('#privacy-dialog');
+  wireCloseButtons(dialog);
+  closeOnBackdropClick(dialog);
+
+  const choose = (granted) => {
+    setConsentChoice(granted);
+    updateConsentBanner();
+    if (dialog.open) openPrivacy();
+    toast(granted ? 'Thanks. Analytics are on.' : 'Analytics are off.', 'success');
+  };
+  banner.querySelector('[data-consent="allow"]').addEventListener('click', () => choose(true));
+  banner.querySelector('[data-consent="deny"]').addEventListener('click', () => choose(false));
+  banner.querySelector('[data-consent="more"]').addEventListener('click', openPrivacy);
+  $('#privacy-allow').addEventListener('click', () => choose(true));
+  $('#privacy-deny').addEventListener('click', () => choose(false));
+  $('#privacy-delete').addEventListener('click', async () => {
+    const ok = await confirmDialog({
+      title: 'Delete my analytics data?',
+      message: 'All visits and events recorded for this browser are deleted from the server. Account history (if you are signed in) is kept.',
+      okText: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await deleteMyData();
+      toast('Your analytics data was deleted.', 'success');
+    } catch (err) {
+      toast(`Could not delete: ${err.message}`, 'error');
+    }
+  });
+  document.querySelectorAll('[data-open-privacy]').forEach((btn) => btn.addEventListener('click', openPrivacy));
+  updateConsentBanner();
+}
+
+// ---------------------------------------------------------------------------
+// Playback → analytics events and watch heartbeats
+
+function onPlaybackEvent(e) {
+  const ref = e.record.id;
+  const base = {
+    sessionId: e.sessionId,
+    videoRef: ref,
+    title: (e.record.title || '').slice(0, 200),
+    kind: e.kind,
+    source: e.record.source,
+  };
+  const signedIn = isSignedIn();
+  switch (e.type) {
+    case 'open':
+      track('video_open', {
+        videoRef: ref,
+        detail: { title: base.title.slice(0, 120), source: e.record.source, provider: e.record.embed?.provider || null },
+      });
+      watchHeartbeat({ ...base, position: e.position || 0, delta: 0, duration: e.duration, opened: true }, { signedIn });
+      break;
+    case 'heartbeat':
+      watchHeartbeat({ ...base, position: e.position, delta: e.delta || 0, duration: e.duration, ended: !!e.ended }, { signedIn });
+      break;
+    case 'close':
+      setPlaying(false);
+      track('video_close', {
+        videoRef: ref,
+        value: e.kind === 'embed' ? null : Math.round(e.played),
+        detail: {
+          kind: e.kind,
+          openSeconds: Math.round(e.openSeconds),
+          maxPosition: Math.round(e.maxPosition || 0),
+          completed: !!e.completed,
+          rate: e.rate,
+        },
+      });
+      break;
+    case 'play':
+      setPlaying(true);
+      break;
+    case 'pause':
+      setPlaying(false);
+      break;
+    case 'error':
+      setPlaying(false);
+      trackError(`Media error on ${e.record.source} video: ${e.message}`, e.code);
+      break;
+    default:
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Boot
 
 async function main() {
   initTheme();
+  initApi({ onUnauthorized: () => onUserChanged(null) });
+  initAnalytics();
+  window.addEventListener('error', (event) => trackError(event.message || 'Script error', 'js'));
+  window.addEventListener('unhandledrejection', (event) => trackError(String(event.reason?.message || event.reason), 'promise'));
 
   try {
     await openDB();
@@ -159,6 +569,8 @@ async function main() {
     sortOrder: $('#sort-order'),
     onPlay: playById,
     onChange: updateStorageMeter,
+    onEvent: (e) => track(e.type, e),
+    remote: remoteHooks,
   });
 
   initPlayer(
@@ -187,6 +599,7 @@ async function main() {
         if (hashVideoId()) setHash(null);
         refreshLibrary(); // pick up updated duration / resume position
       },
+      onPlaybackEvent,
     }
   );
 
@@ -196,10 +609,13 @@ async function main() {
     fileInput: $('#file-input'),
     browseBtn: $('#btn-browse'),
     dropZone: $('#drop-zone'),
-    dropTarget: $('#drop-target'),
     dropOverlay: $('#drop-overlay'),
     list: $('#upload-list'),
-    onAdded: refreshLibrary,
+    target: $('#upload-target'),
+    targetNote: $('#upload-target-note'),
+    cloud: { mode: cloudMode, upload: cloudUpload },
+    onAdded: onRecordAdded,
+    onEvent: (e) => track(e.type, e),
   });
   uploadDialog.addEventListener('close', () => {
     $('#upload-list').innerHTML = '';
@@ -213,13 +629,19 @@ async function main() {
     titleInput: $('#url-title'),
     hint: $('#url-hint'),
     submit: $('#url-submit'),
-    onAdded: refreshLibrary,
+    onAdded: onRecordAdded,
   });
+
+  initHistory({ dialog: $('#history-dialog'), onPlay: playById });
+  initPrivacy();
+  initAccountMenu();
 
   // Open buttons (header + empty state)
   const openDialog = (dialog) => {
     dialog.showModal();
-    const first = dialog.querySelector('input:not([type=hidden]), [tabindex="0"]');
+    refreshUploadTarget();
+    track('view', { detail: { view: dialog.id.replace(/-dialog$/, '') } });
+    const first = dialog.querySelector('input:not([type=hidden]):not([type=radio]), [tabindex="0"]');
     first?.focus();
   };
   $('#btn-upload').addEventListener('click', () => openDialog(uploadDialog));
@@ -246,9 +668,19 @@ async function main() {
 
   await refreshLibrary();
   await updateStorageMeter();
+  track('view', { detail: { view: hashVideoId() ? 'player' : 'library' } });
 
   routeFromHash();
   window.addEventListener('hashchange', routeFromHash);
+
+  // Account: render immediately from the stored session, then validate it and sync in the background.
+  lastUserId = getUser()?.id || null;
+  renderAccount(getUser());
+  initAuth({ onUserChanged, onError: (err) => toast(err.message, 'error') }).then(() => {
+    if (isSignedIn()) syncLibrary();
+  });
+
+  seedFromCloudinaryTag();
 }
 
 main().catch((err) => {

@@ -98,3 +98,14 @@
   .brand h1 { font-size: 1rem; }
   .btn .btn-label { display: none; }
 }
+
+/* ---------- Footer ---------- */
+.app-footer {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 20px 28px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
