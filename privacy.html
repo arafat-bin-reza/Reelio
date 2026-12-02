@@ -41,7 +41,7 @@
     <h2>1. Stored only in your browser</h2>
     <ul>
       <li>Videos you save to <strong>This browser</strong>, their thumbnails, titles and resume positions (IndexedDB).</li>
-      <li>Player settings, theme, your analytics choice and a random visitor id if you allowed analytics (localStorage).</li>
+      <li>Player settings, theme, a random analytics visitor id, and whether you turned analytics off (localStorage).</li>
     </ul>
     <p>This data never leaves your device. Clearing the site's data in your browser removes it.</p>
 
@@ -58,9 +58,8 @@
     </ul>
     <p><strong>Why:</strong> to give you the same library and history on every device, to delete cloud files permanently, and to keep the service secure.</p>
 
-    <h2>4. Analytics (only if you allow them)</h2>
-    <p>On your first visit you are asked whether to allow analytics. Until you choose, or if you choose <em>No thanks</em>, or if your browser sends a Global Privacy Control or Do Not Track signal, only an anonymous counter is sent for each page load: the date, your country (derived from the request, not stored as an IP address) and whether you use a phone, tablet or computer. No id is created and nothing else is recorded.</p>
-    <p>If you choose <em>Allow analytics</em>, the following is recorded with a random visitor id:</p>
+    <h2>4. Analytics (on by default)</h2>
+    <p>Usage analytics are <strong>on for every visitor</strong> from the first page load; you are not asked first. The following is recorded with a random visitor id stored in your browser:</p>
     <table class="data-table">
       <thead><tr><th>What</th><th>Details</th></tr></thead>
       <tbody>
@@ -71,6 +70,7 @@
       </tbody>
     </table>
     <p><strong>Why:</strong> to understand how the site is used, which videos are watched, and to find problems. No fingerprinting is used, and nothing is sold or shared for advertising. Only the site owner's admins can see this data, and every time an admin opens an individual visitor's details, that access is itself logged.</p>
+    <p><strong>Turning analytics off:</strong> choose <em>Turn analytics off</em> under <em>Privacy settings</em> at the bottom of the library page. After that, only an anonymous counter is sent for each page load: the date, your country (derived from the request, not stored as an IP address) and whether you use a phone, tablet or computer. Your visitor id is removed and nothing else is recorded.</p>
 
     <h2>5. How long data is kept</h2>
     <ul>
@@ -82,7 +82,7 @@
 
     <h2>6. Your choices and rights</h2>
     <ul>
-      <li><strong>Change your analytics choice</strong> at any time under <em>Privacy settings</em> at the bottom of the library page.</li>
+      <li><strong>Turn analytics off (or back on)</strong> at any time under <em>Privacy settings</em> at the bottom of the library page.</li>
       <li><strong>Delete your analytics data</strong> with <em>Delete my analytics data</em> in Privacy settings. If you are signed in, data linked to your account is deleted too.</li>
       <li><strong>Delete your account</strong> from the account menu. This removes your account, your cloud videos (including the files on Cloudinary), your watch and upload history, your analytics data and your audit entries.</li>
       <li>You can also ask the site owner for a copy of your data or for corrections.</li>

@@ -19,9 +19,7 @@ import {
   trackError,
   setPlaying,
   watchHeartbeat,
-  needsConsentPrompt,
   consentState,
-  privacySignal,
   setConsentChoice,
   deleteMyData,
 } from './analytics.js';
@@ -497,26 +495,19 @@ async function onUserChanged(user) {
 }
 
 // ---------------------------------------------------------------------------
-// Privacy: consent banner and panel
-
-function updateConsentBanner() {
-  $('#consent-banner').hidden = !needsConsentPrompt();
-}
+// Privacy panel (analytics are on by default; there is no consent banner)
 
 function privacyStatusText() {
   if (!isApiConfigured()) return 'This copy of Reelio does not collect any analytics. Everything stays in your browser.';
-  if (privacySignal()) return 'Your browser sends a Global Privacy Control or Do Not Track signal, so analytics are off.';
-  const state = consentState();
-  if (state === 'granted') return 'Analytics are on: visits, device, approximate location, IP address and what you watch and upload are recorded.';
-  if (state === 'denied') return 'Analytics are off. Only an anonymous visit counter (no id, no IP stored) is sent.';
-  return 'You have not chosen yet. Until you do, only an anonymous visit counter is sent.';
+  if (consentState() === 'granted') return 'Analytics are on: visits, device, approximate location, IP address and what you watch and upload are recorded. You can turn them off here.';
+  return 'Analytics are off. Only an anonymous visit counter (no id, no IP stored) is sent.';
 }
 
 function openPrivacy() {
   const dialog = $('#privacy-dialog');
   const state = consentState();
   $('#privacy-status').textContent = privacyStatusText();
-  const canChoose = isApiConfigured() && !privacySignal();
+  const canChoose = isApiConfigured();
   $('#privacy-allow').hidden = !canChoose || state === 'granted';
   $('#privacy-deny').hidden = !canChoose || state === 'denied';
   $('#privacy-delete').hidden = !isApiConfigured();
@@ -525,20 +516,15 @@ function openPrivacy() {
 }
 
 function initPrivacy() {
-  const banner = $('#consent-banner');
   const dialog = $('#privacy-dialog');
   wireCloseButtons(dialog);
   closeOnBackdropClick(dialog);
 
   const choose = (granted) => {
     setConsentChoice(granted);
-    updateConsentBanner();
     if (dialog.open) openPrivacy();
-    toast(granted ? 'Thanks. Analytics are on.' : 'Analytics are off.', 'success');
+    toast(granted ? 'Analytics are on.' : 'Analytics are off.', 'success');
   };
-  banner.querySelector('[data-consent="allow"]').addEventListener('click', () => choose(true));
-  banner.querySelector('[data-consent="deny"]').addEventListener('click', () => choose(false));
-  banner.querySelector('[data-consent="more"]').addEventListener('click', openPrivacy);
   $('#privacy-allow').addEventListener('click', () => choose(true));
   $('#privacy-deny').addEventListener('click', () => choose(false));
   $('#privacy-delete').addEventListener('click', async () => {
@@ -557,7 +543,6 @@ function initPrivacy() {
     }
   });
   document.querySelectorAll('[data-open-privacy]').forEach((btn) => btn.addEventListener('click', openPrivacy));
-  updateConsentBanner();
 }
 
 // ---------------------------------------------------------------------------

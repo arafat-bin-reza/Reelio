@@ -1,6 +1,6 @@
-// Visitor analytics: consent, visitor/visit ids, active time and an event queue. Everything goes to the Worker
-// through api.js. Nothing is sent unless config.js has API_BASE. Before consent (or with "No thanks", Global
-// Privacy Control or Do Not Track) only one anonymous counter ping per page load is sent: no id, no events.
+// Visitor analytics: opt-out state, visitor/visit ids, active time and an event queue. Everything goes to the
+// Worker through api.js. Nothing is sent unless config.js has API_BASE. Analytics are ON by default (no consent
+// banner). A visitor who turns them off in Privacy settings sends only one anonymous counter ping per page load.
 // Other modules never import this file: app.js forwards their callbacks here.
 
 import { getConsent, setConsent, getVisitorId, setVisitorId } from './storage.js';
@@ -30,18 +30,9 @@ const state = {
 // ---------------------------------------------------------------------------
 // Consent
 
-export function privacySignal() {
-  return navigator.globalPrivacyControl === true || navigator.doNotTrack === '1' || window.doNotTrack === '1';
-}
-
-/** 'granted' | 'denied' | null (no choice yet). GPC/DNT always count as denied. */
+/** 'granted' | 'denied'. On by default; 'denied' only after the visitor turns analytics off in Privacy settings. */
 export function consentState() {
-  if (privacySignal()) return 'denied';
-  return getConsent();
-}
-
-export function needsConsentPrompt() {
-  return isApiConfigured() && consentState() === null;
+  return getConsent() === 'denied' ? 'denied' : 'granted';
 }
 
 export function isTracking() {

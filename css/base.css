@@ -14,7 +14,6 @@
   --success: #3ccb7f;
   --warning: #ffb547;
   --badge-cloud: #0e9fc2;
-  --banner-bg: #1d2230;
   --progress: var(--accent); /* watch progress on cards; follows the theme's accent */
   --radius: 10px;
   --radius-sm: 6px;
@@ -35,7 +34,6 @@
   --accent: #3b6cf0;
   --accent-hover: #2f5bd6;
   --badge-cloud: #0a86a5;
-  --banner-bg: #ffffff;
   --shadow: 0 10px 30px rgba(20, 30, 60, 0.12);
   color-scheme: light;
 }

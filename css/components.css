@@ -364,29 +364,6 @@ select.input { width: auto; cursor: pointer; }
 .menu-item:hover, .menu-item:focus-visible { background: var(--surface-2); }
 .menu-item.danger { color: var(--danger); }
 
-/* ---------- Consent banner ---------- */
-.consent-banner {
-  position: fixed;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
-  z-index: 50;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  max-width: 920px;
-  margin: 0 auto;
-  padding: 14px 18px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--banner-bg);
-  box-shadow: var(--shadow);
-  font-size: 0.9rem;
-}
-.consent-banner p { flex: 1 1 320px; }
-.consent-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-
 /* ---------- Wide modal, tabs, tables, pills ---------- */
 .modal-wide { width: min(920px, calc(100vw - 32px)); }
 .modal-footer.wrap { flex-wrap: wrap; }

@@ -8,7 +8,7 @@ Reelio is a lightweight video player built with HTML, CSS, and JavaScript. Uploa
 - **Custom player**: play/pause, seek with buffered indicator, volume, playback speed, picture‑in‑picture, fullscreen, keyboard shortcuts, and resume‑where‑you‑left‑off, with a **Continue watching** row, progress bars on cards and a "Watched" marker.
 - **Upload from your device**: file picker or drag‑and‑drop. Choose **This browser** (the file is stored as a Blob in IndexedDB and never leaves your machine) or **Cloud** (the file is uploaded to Cloudinary, up to 100 MB, with progress, cancel and retry).
 - **Optional accounts** (Google sign-in through a small Cloudflare Worker): the same library and resume positions on every device, permanent cloud deletes, and a History view of what you watched and uploaded.
-- **Optional, consent-based analytics** with an admin-only visitor report (`admin.html`). Nothing is tracked unless the visitor allows it.
+- **Optional visitor analytics** (on by default, no consent banner; visitors can turn them off in *Privacy settings*) with an admin-only visitor report (`admin.html`).
 - **Add online videos by URL**: direct MP4/WebM links play in the HTML5 player; YouTube, Vimeo, TikTok, Facebook, Instagram and Google Drive links play in an embedded player (public content only).
 - **Bundled videos** listed in `data/library.json` appear on first visit. Entries can be local or hosted video files, or links to any of the embed providers above.
 - Light / dark theme, storage usage meter, shareable `#video=<id>` links.
@@ -39,7 +39,7 @@ All settings are public values in `js/config.js` (never put secrets there: the r
 
 ## Privacy
 
-When the Worker is configured, visitors see a consent banner. Before a choice, after *No thanks*, or with Global Privacy Control / Do Not Track, only an anonymous page-load counter is sent. With consent, visits, device, approximate location, IP address and what is watched and uploaded are recorded for the admin report (raw IPs for 30 days, other raw data for 180 days). Visitors can change their choice or delete their data under *Privacy settings*; see [privacy.html](privacy.html).
+When the Worker is configured, analytics are on for every visitor by default (there is no consent banner): visits, device, approximate location, IP address and what is watched and uploaded are recorded for the admin report (raw IPs for 30 days, other raw data for 180 days). Visitors can turn analytics off (after which only an anonymous page-load counter is sent) or delete their data under *Privacy settings*; see [privacy.html](privacy.html).
 
 ## Project structure
 
@@ -49,7 +49,7 @@ admin.html            # Admin-only visitor report
 privacy.html          # Privacy notice
 css/                  # base (tokens/reset), layout, components, player, admin
 js/
-  app.js              # Entry point: wiring, seeding, theme, storage meter, hash routing, sync, consent
+  app.js              # Entry point: wiring, seeding, theme, storage meter, hash routing, sync, privacy panel
   config.js           # Public configuration (Cloudinary, Worker URL, Google client id)
   db.js               # IndexedDB wrapper
   library.js          # Library state and grid rendering
@@ -59,7 +59,7 @@ js/
   cloudinary.js       # Cloudinary uploads, delivery/thumbnail URLs, tag listing
   api.js              # The only module that calls the Worker
   auth.js             # Google sign-in
-  analytics.js        # Consent, visitor/visit ids, events, watch heartbeats
+  analytics.js        # Opt-out state, visitor/visit ids, events, watch heartbeats
   history.js          # History dialog (signed-in users)
   admin.js            # Visitor report page
   media.js            # Duration + thumbnail probe via a hidden <video>

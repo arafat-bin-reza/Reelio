@@ -1,7 +1,7 @@
 # Reelio API (Cloudflare Worker + D1)
 
 The optional backend for Reelio: Google sign-in, signed Cloudinary uploads with permanent deletes, a library and
-watch history synced across devices, the account audit log, consented visitor analytics and the admin visitor
+watch history synced across devices, the account audit log, visitor analytics (on by default in the client, opt-out) and the admin visitor
 report. The site itself stays static on GitHub Pages; without this Worker (`API_BASE = ''` in `js/config.js`)
 everything works locally in the browser as before.
 
@@ -81,9 +81,9 @@ Every response is JSON `{ data }` or `{ error: { code, message } }`. Signed-in r
 | `GET /audit[?all=1]` | user / admin | Own audit log; everyone's for admins |
 | `GET/POST /videos`, `PATCH/DELETE /videos/:id` | user | Synced library (online links re-parsed server-side; delete destroys the Cloudinary file) |
 | `POST /uploads/sign`, `/uploads/:id/complete`, `/uploads/:id/fail` | user | Signed upload with size limit and daily quota; completion is verified with the Admin API |
-| `POST /watch/heartbeat` | user or consented visitor | Played seconds (capped at elapsed × 2 + 5 s), position, completion |
+| `POST /watch/heartbeat` | user or tracked visitor | Played seconds (capped at elapsed × 2 + 5 s), position, completion |
 | `GET /watch/progress`, `/history/watch`, `/history/uploads` | user | Resume positions and history |
-| `POST /t/visit`, `/t/events`, `/t/ping`, `DELETE /t/me` | – | Analytics ingestion (only sent after consent, except the anonymous ping) and erasure |
+| `POST /t/visit`, `/t/events`, `/t/ping`, `DELETE /t/me` | – | Analytics ingestion (not sent after a visitor turns analytics off, except the anonymous ping) and erasure |
 | `GET /admin/report/{summary,timeseries,breakdown,heatmap,videos,dropoff,uploads}` | admin | Visitor report |
 | `GET /admin/visitors[/:id]`, `/admin/export.csv?table=visits\|events\|watch\|videos` | admin | Visitor list and detail (detail views are audited), CSV |
 

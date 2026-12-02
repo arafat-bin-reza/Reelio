@@ -139,7 +139,7 @@ async function loadSummary() {
   const s = await request(`/admin/report/summary?${qs()}`);
   if (!s.rawComplete) $('#range-note').textContent = 'Part of this range is older than the raw-data retention: unique visitors, durations and the visitor list only cover the retained period; totals use daily rollups.';
   const tiles = [
-    ['Visits', nf.format(s.visits), `${nf.format(s.noConsentVisits)} more without consent`],
+    ['Visits', nf.format(s.visits), `${nf.format(s.noConsentVisits)} more with analytics off`],
     ['Unique visitors', nf.format(s.uniqueVisitors), `${nf.format(s.newVisitors)} new · ${nf.format(s.returningVisitors)} returning`],
     ['Signed-in users', nf.format(s.signedInUsers), ''],
     ['Avg. visit', formatTime(s.avgVisitSeconds), `median ${formatTime(s.medianVisitSeconds)} (active time)`],

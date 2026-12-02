@@ -14,9 +14,9 @@ Analytics only exist while the Worker is configured (`API_BASE` in `js/config.js
 
 | Visitor's choice | What is recorded |
 |---|---|
-| **Allowed analytics** (consent banner) | Visits, visitor id, approximate location (country/region/city from the IP), device, browser, OS, screen, language, referrer site, UTM campaign, active time, feature events (uploads, links added, renames, deletes, errors), videos opened/closed and seconds watched |
-| **Declined**, or the browser sends Do Not Track / Global Privacy Control | Only an anonymous daily count per country and device type (`anon_pings`). No id, no IP |
-| **Signed in** (any consent choice) | Watch history and upload history for their own account, plus the account audit log |
+| **Default** (every visitor; there is no consent banner) | Visits, visitor id, approximate location (country/region/city from the IP), device, browser, OS, screen, language, referrer site, UTM campaign, active time, feature events (uploads, links added, renames, deletes, errors), videos opened/closed and seconds watched |
+| **Turned analytics off** in Privacy settings | Only an anonymous daily count per country and device type (`anon_pings`). No id, no IP |
+| **Signed in** (whether analytics are on or off) | Watch history and upload history for their own account, plus the account audit log |
 
 Never recorded: search text, full referrer URLs, secrets.
 
@@ -58,7 +58,7 @@ Days are UTC; the note next to the filters shows this.
 
 | Section | What it shows | How to read it |
 |---|---|---|
-| **Overview** | Tiles: Visits (plus visits without consent), Unique visitors (new / returning), Bounce rate, Watch time and viewers, Plays and completion rate, Embed opens and open time, Cloud uploads, Local uploads, Failed uploads | Start here. *Visits without consent* is the anonymous count, so total traffic ≈ visits + that number |
+| **Overview** | Tiles: Visits (plus visits with analytics turned off), Unique visitors (new / returning), Bounce rate, Watch time and viewers, Plays and completion rate, Embed opens and open time, Cloud uploads, Local uploads, Failed uploads | Start here. *more with analytics off* is the anonymous count from visitors who turned analytics off, so total traffic ≈ visits + that number |
 | **Trends** | Daily bar charts of visits, unique visitors and watch time; a weekday × hour heatmap | Spot growth, drops and the busiest times |
 | **Videos** | Per video: plays, unique viewers, watch time, completion rate. Sortable. Click a video's row to see its drop-off curve (how far into the video viewers got) | Which videos people watch, and where they stop. Embeds (YouTube etc.) show open time, not watch time |
 | **Uploads** | Each upload: time, title, size, destination (Cloud / Browser), result | Upload volume and failures. Anonymous cloud uploads appear here only if the visitor allowed analytics |
@@ -69,8 +69,8 @@ Days are UTC; the note next to the filters shows this.
 ### What the main numbers mean
 
 - **Visit**: one session. A new visit starts after 30 minutes of inactivity.
-- **Unique visitor**: one browser that allowed analytics (a random id, created only after consent).
-- **Bounce**: a visit with no real interaction: nothing beyond page views, the consent choice, sorting, filtering or errors (no play, upload, link, search, rename or delete).
+- **Unique visitor**: one browser (a random id created on the first visit; removed if the visitor turns analytics off).
+- **Bounce**: a visit with no real interaction: nothing beyond page views, turning analytics on/off, sorting, filtering or errors (no play, upload, link, search, rename or delete).
 - **Watch time**: seconds actually played (seeking and paused time excluded). Recorded for signed-in users and for guests who allowed analytics. Not counted for embeds.
 - **Play**: one opening of a video in Reelio's own player. Embeds are counted separately as *Embed opens*.
 - **Completion**: a play that reached 90 % or the end.
@@ -100,7 +100,7 @@ SELECT date(started_at/1000, 'unixepoch') AS day, COUNT(*) AS visits
 FROM visits WHERE is_bot = 0 GROUP BY day ORDER BY day DESC LIMIT 30;
 ```
 
-**Anonymous (no-consent) visits per day**
+**Anonymous visits per day** (visitors who turned analytics off)
 ```sql
 SELECT day, SUM(count) AS visits FROM anon_pings GROUP BY day ORDER BY day DESC LIMIT 30;
 ```
@@ -167,11 +167,11 @@ FROM visits
 WHERE is_bot = 0 AND started_at > (strftime('%s','now') - 7*86400) * 1000;
 ```
 
-**Visits per day, consented and anonymous side by side**
+**Visits per day, tracked and anonymous side by side**
 ```sql
 SELECT d.day,
        (SELECT COUNT(*) FROM visits v
-         WHERE v.is_bot = 0 AND date(v.started_at/1000, 'unixepoch') = d.day) AS consented_visits,
+         WHERE v.is_bot = 0 AND date(v.started_at/1000, 'unixepoch') = d.day) AS tracked_visits,
        (SELECT COALESCE(SUM(count), 0) FROM anon_pings a WHERE a.day = d.day) AS anonymous_visits
 FROM (SELECT DISTINCT date(started_at/1000, 'unixepoch') AS day FROM visits
       UNION SELECT DISTINCT day FROM anon_pings) d
@@ -302,8 +302,8 @@ Storage, bandwidth and the number of uploaded files, including anonymous uploads
 | Report says **"Not configured"** | `API_BASE` or `GOOGLE_CLIENT_ID` is empty in `js/config.js` |
 | **"Not authorised"** after signing in | The Google account is not in `ADMIN_EMAILS`. In the `worker` folder run `npx wrangler secret put ADMIN_EMAILS` and enter the comma-separated admin emails |
 | Google sign-in button fails | The page's origin is not in the OAuth client's *Authorized JavaScript origins*, or the client id differs between `config.js` and `wrangler.toml` |
-| Report is empty | No visitor has allowed analytics yet, or the range is wrong. Check *Visits without consent* and `anon_pings` (section 3) |
-| Unique visitors look low compared to traffic | Expected: only consenting visitors get an id. Visitors with Do Not Track / GPC count as declined |
+| Report is empty | No one has visited since the site went live, or the range is wrong. Check `anon_pings` and `visits` (section 3) |
+| Unique visitors look low compared to traffic | Visitors who turned analytics off, and private windows that clear storage, are not counted as unique visitors |
 | Older ranges show totals but no unique visitors | Raw data older than 180 days is deleted; only daily totals remain |
 | Yesterday's numbers changed overnight | The nightly job rolled the day up; today's figures before that were computed live |
 | Requests fail with CORS errors | The site's origin is missing from `ALLOWED_ORIGINS` in `worker/wrangler.toml`; add it and redeploy |
