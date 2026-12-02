@@ -40,11 +40,14 @@ src/routes/*.js          account, library (videos + uploads), watch, track (/t/*
    npx wrangler secret put CLOUDINARY_API_SECRET
    npx wrangler secret put SESSION_SECRET          # 32+ random characters, e.g. `openssl rand -base64 48`
    ```
-5. Edit `wrangler.toml`: `ALLOWED_ORIGINS` (your Pages origin), `ADMIN_EMAILS`.
+5. Edit `wrangler.toml`: `ALLOWED_ORIGINS` (your Pages origin). Set the admins as a secret so their emails stay
+   out of the public repo: `npx wrangler secret put ADMIN_EMAILS` (comma-separated).
 6. Deploy: `npx wrangler deploy`. Put the printed URL (`https://reelio-api.<account>.workers.dev`) in
    `js/config.js` → `API_BASE`, then push the site.
-7. **Turn off the public upload preset**: with sign-in working, cloud uploads are signed by the Worker. Delete the
-   unsigned preset `reelio_unsigned` in the Cloudinary console and set `uploadPreset: ''` in `js/config.js`.
+7. **Anonymous uploads (optional)**: signed-in users' uploads are signed by the Worker. While `uploadPreset` is set
+   in `js/config.js`, signed-out visitors can still upload through the unsigned preset `reelio_unsigned` (no quota,
+   delete only within ~10 min). To require sign-in instead, delete the preset in the Cloudinary console and set
+   `uploadPreset: ''`.
 8. Optional CI: add repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts:Edit, D1:Edit) and
    `CLOUDFLARE_ACCOUNT_ID`; `.github/workflows/deploy-worker.yml` then deploys and migrates on every push that
    touches `worker/`.

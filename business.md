@@ -1,12 +1,10 @@
 # Reelio: Business Overview and Improvement Plan
 
-**Prepared:** 17 November 2026
-**Based on:** the Reelio repository as of commit `e83d747` (source code, `README.md`, `data/library.json`, deployment workflow).
-**Scope:** Part A describes the product and business as they exist today. Part B recommends improvements, ranked by value and effort.
+**Prepared:** 2 December 2026 (replaces the 17 November 2026 edition)
+**Based on:** the Reelio repository on branch `feature/cloud-backend-analytics` (commit `3adcf64` plus uncommitted work): source code, `js/config.js`, `worker/`, `privacy.html`, `README.md`, `data/library.json` and the GitHub workflows.
+**Scope:** Part A describes the product and business as they exist today. Part B tracks what the previous plan delivered and recommends what to do next.
 
-There are no revenue, user or traffic figures in this document because the product doesn't collect or record any.
-
-> **Update, 30 November 2026.** Part A describes the zero-backend product. The code now also ships optional features, each switched on by the operator in `js/config.js` (see `summarize_plan.md`): cloud uploads to Cloudinary; an optional Cloudflare Worker + D1 backend with Google sign-in, a synced library and watch history; and consent-based visitor analytics with an admin report. **When the Worker is enabled, Reelio has accounts and stores personal data** (account profile, watch and upload history, and, only for visitors who allow analytics, IP addresses, location, device details and activity). Retention: raw IP addresses 30 days, raw analytics, watch sessions and the audit log 180 days, anonymous daily totals indefinitely. Users can withdraw consent, delete their analytics data, and delete their account (which also removes their Cloudinary files); the details are in `privacy.html`. Running costs stay within the Cloudflare and Cloudinary free plans at small scale, but the "operator holds no user data" statement below no longer holds once the backend is enabled.
+There are no revenue, user or traffic figures in this document. The product can now measure usage, but the measuring backend is not deployed yet, so no figures exist.
 
 ---
 
@@ -14,167 +12,215 @@ There are no revenue, user or traffic figures in this document because the produ
 
 ### 1. Summary
 
-Reelio is a video library and player that runs entirely in the browser. A visitor opens one web page and can add videos in three ways: upload files from their device, paste a link to a video file, or paste a link from one of six video platforms. Everything plays from one tidy library.
+Reelio is a video library and player that runs in the browser. A visitor opens one web page and can add videos in four ways: keep a file in their own browser, upload a file to the cloud, paste a link to a video file, or paste a link from one of six video platforms. Everything plays from one library.
 
-The defining business fact is that **Reelio has no backend**. Every video, setting and watch position is stored in the visitor's own browser. The operator hosts only static files on GitHub Pages, which is free. Each push to `main` deploys automatically. So the operator pays nothing to run it, holds no user data, and has no servers to maintain.
+Reelio has grown from a purely static app into a **static app with optional, operator-controlled cloud services**. The operator turns each service on in `js/config.js`:
 
-Reelio is currently a **free, open-source (MIT) product with no revenue, no accounts and no analytics**. Its value today is as a working showcase and a reusable foundation.
+| Tier | What it adds | Needs | Running cost |
+|---|---|---|---|
+| **Local only** (the base) | Library, player, uploads stored in the visitor's browser, online links | GitHub Pages | Free |
+| **Cloud uploads** | Videos up to 100 MB uploaded to the operator's Cloudinary account, playable from any device that has the link | Cloudinary account (free plan) | Free at small scale |
+| **Accounts and sync** | Google sign-in, the same library and resume positions on every device, watch and upload History, permanent cloud deletes, an audit log | Cloudflare Worker + D1 database, Google OAuth client | Free at small scale |
+| **Analytics** | Consented visitor analytics and an admin-only visitor report (`admin.html`) | The same Worker | Free at small scale |
 
-### 2. What the product does
+Reelio is still a **free, open-source (MIT) product with no revenue**. It is no longer "zero-backend by definition". With the Worker on, it has accounts and holds personal data, and the operator becomes responsible for that data.
+
+### 2. Deployment status
+
+| | Status |
+|---|---|
+| Live site (`main`, GitHub Pages) | Local-only product as of 17 November: six platforms, no cloud, no accounts, no analytics. |
+| This branch | All four tiers built. Not merged. |
+| `js/config.js` on this branch | **Cloud uploads on**, including **anonymous uploads** through a public *unsigned* Cloudinary preset (`reelio_unsigned`). **Worker off** (`API_BASE = ''`), so there is no sign-in, no sync and no analytics. |
+
+**Anonymous uploads are a deliberate product choice.** Any visitor can upload a video (up to 100 MB) to the cloud without an account, and this stays true after the Worker is turned on: signed-in users get signed uploads with a quota and permanent delete, and signed-out visitors keep using the unsigned preset. An anonymous upload has no quota and no server record. The uploader can delete it from the app only for about 10 minutes, and after that only the operator can remove it in the Cloudinary console. The upload dialog tells uploaders this. To require sign-in later, the operator sets `uploadPreset: ''` and deletes the preset.
+
+### 3. What the product does
 
 | Area | Capability |
 |---|---|
-| **Library** | Thumbnail grid with title, duration and source badge (Bundled / Uploaded / Online or the platform name). Search, filter by source, and sort by date, title or length. Rename and delete. |
-| **Upload** | File picker or drag-and-drop, several files at once. Accepts MP4, WebM, Ogg, MOV and M4V. Files are stored in the browser (IndexedDB) and never leave the device. The app warns above 500 MB, checks free space before saving, and asks the browser to keep storage persistent. |
-| **Online videos** | Direct file links play in Reelio's own player. Links from **YouTube, Vimeo, TikTok, Facebook, Instagram and Google Drive** play in the platform's embedded player. TikTok and Instagram get a portrait (9:16) stage. Share short-links (`vm.tiktok.com`, `fb.watch`) are rejected with a clear message. |
-| **Starter catalogue** | The operator lists videos in `data/library.json`, and they appear in every new visitor's library on the first visit. The catalogue currently holds 4 YouTube music videos. |
-| **Player** | Custom controls with a buffered-progress bar, volume, playback speed, picture-in-picture, fullscreen and keyboard shortcuts. It resumes where you left off for uploaded videos and direct-link videos. |
-| **Experience** | Light/dark theme, storage-usage meter, `#video=<id>` deep links, and global shortcuts (`/` search, `U` upload, `A` add URL). |
+| **Library** | Thumbnail grid with title, duration and source badge (Bundled / Uploaded / Cloud / Online or the platform name). Search, filter by source, and sort by date, title or length. Rename and delete. A **Continue watching** row, progress bars on cards and a "Watched" marker (set at 90 % or at the end). |
+| **Upload: this browser** | File picker or drag-and-drop, several files at once (MP4, WebM, Ogg, MOV, M4V). Stored in IndexedDB and never leaves the device. The app checks free space and asks the browser to keep storage persistent. A dismissible **data-safety notice** explains that these videos live only in this browser, with a stronger warning and a "Keep my videos" button when storage is not persistent. |
+| **Upload: cloud** | Up to 100 MB per file to Cloudinary, with progress, cancel, retry and chunking for large files. Signed in: the Worker signs each upload, enforces size and a **daily quota (20 uploads per user)**, verifies completion, and deletes the file from Cloudinary when the user deletes it. Not signed in: **anonymous upload** through the unsigned preset, with no account needed and delete possible only within about 10 minutes (see section 2). |
+| **Online videos** | Direct file links play in Reelio's own player. Links from **YouTube, Vimeo, TikTok, Facebook, Instagram and Google Drive** play in the platform's embedded player, with a portrait stage for TikTok and Instagram. Share short-links (`vm.tiktok.com`, `fb.watch`) are rejected with a clear message. |
+| **Starter catalogue** | The operator lists videos in `data/library.json`, and they appear in every new visitor's library. The catalogue still holds 4 YouTube music videos. Alternatively, videos tagged in Cloudinary can be published to every visitor without a commit (`CLOUDINARY.defaultTag`, currently off). |
+| **Player** | Custom controls, buffered progress, volume, speed, picture-in-picture, fullscreen and keyboard shortcuts. Resumes uploaded, cloud and direct-link videos. With an account, the resume position follows the user across devices. Embeds get no resume or watch-time tracking. |
+| **Accounts** (Worker on) | Google sign-in. Synced library, a History view of what was watched and uploaded, and one-click account deletion that also removes the user's Cloudinary files. Signed-in libraries are removed from the browser on sign-out. |
+| **Analytics** (Worker on) | Opt-in consent banner, and browser "Do Not Track" or Global Privacy Control count as a refusal. Without consent, the app sends only an anonymous daily count. With consent: visits, device, approximate location, feature events and watch time. Search text, full referrers and secrets are never recorded. Admins see a visitor report with CSV export. |
+| **Experience** | Light/dark theme, storage meter, `#video=<id>` deep links, global shortcuts (`/` search, `U` upload, `A` add URL), and a privacy notice (`privacy.html`). |
 
-### 3. How it is built and delivered
+### 4. How it is built and delivered
 
-- **Technology:** plain HTML, CSS and JavaScript modules. There are no frameworks, packages or build step. That is about 1,750 lines of JavaScript across 10 modules.
-- **Hosting:** GitHub Pages. A GitHub Actions workflow publishes the repository on every push to `main`.
-- **Licence:** MIT. Anyone may use, modify, rebrand and resell it.
-- **Maintenance pattern:** 11 commits since 1 November 2026. Most are "Updated the playlist", so in practice the operator's main recurring activity is curating the starter catalogue.
+- **Front end:** plain HTML, CSS and JavaScript modules. No frameworks, packages or build step. About 4,300 lines of JavaScript across 17 modules, up from about 1,750 lines in 10 modules.
+- **Backend (optional):** a Cloudflare Worker with a D1 (SQLite) database, about 2,000 lines, with no npm packages. A nightly job rolls up statistics, shortens stored IP addresses and enforces retention limits.
+- **Hosting:** GitHub Pages for the site, Cloudflare for the Worker, Cloudinary for cloud video.
+- **Delivery:** each push to `main` publishes the site. A **catalogue validator** checks `data/library.json` first (valid JSON, unique ids, supported URLs, no stray spaces), and a broken file blocks the deploy. The same check runs on pull requests. A separate workflow migrates the database and deploys the Worker when `worker/` changes and Cloudflare credentials are configured.
+- **Licence:** MIT.
+- **Maintenance pattern:** 13 commits since 1 November 2026. Most early ones are "Updated the playlist". The 30 November commit added the whole cloud, account and analytics layer.
 
-### 4. Where data lives
+### 5. Where data lives
 
-| Content | Stored in | Visible to |
-|---|---|---|
-| Uploaded video files and thumbnails | Visitor's browser (IndexedDB) | That visitor, on that browser and device only |
-| Online links, titles, watch positions | Visitor's browser (IndexedDB) | That visitor only |
-| Settings (volume, speed, theme, last video) | Visitor's browser (localStorage) | That visitor only |
-| Starter catalogue | Public repository | Everyone |
+| Content | Stored in | Visible to | Kept for |
+|---|---|---|---|
+| Videos saved to "This browser", settings, local watch positions | Visitor's browser (IndexedDB, localStorage) | That visitor, on that browser only | Until the visitor clears it |
+| Cloud video files | Operator's Cloudinary account | Anyone with the file URL | Until deleted |
+| Account profile, synced library, resume positions | Worker database | That user (and the operator) | Until the user deletes them or the account |
+| Watch sessions and audit log | Worker database | That user (own records), admins | 180 days |
+| Analytics visits and events (consented visitors only) | Worker database | Admins | 180 days. Raw IP addresses are shortened after 30 days |
+| Anonymous daily totals | Worker database | Admins | Indefinitely |
+| Starter catalogue | Public repository | Everyone | — |
 
-**Business consequence:** the operator has no storage or bandwidth bills for user content and no data-protection liability. The operator also has no channel to its users: no accounts, no email and no usage data.
+**Business consequence:** in local-only mode the operator still holds nothing. With cloud uploads on, the operator **hosts user-supplied video** and is responsible for storage, bandwidth and what gets uploaded. With the Worker on, the operator is a **data controller** for account and analytics data. The privacy notice, consent controls and deletion tools are in place, but the operator now has obligations to meet, such as answering requests and keeping `privacy.html` accurate.
 
-### 5. Value proposition
+### 6. Value proposition
 
 **For viewers**
-- **Private by design.** Personal footage is never uploaded anywhere.
-- **No friction.** No sign-up, install or app store. A link is enough.
-- **One shelf for scattered video.** Local files, direct links and six social/video platforms sit side by side.
-- **A better player than the browser default.** Resume, speed, PiP and keyboard control.
+- **Private by default.** "This browser" storage still never uploads anything. Cloud upload and sign-in are explicit choices.
+- **No friction.** No install and no required sign-up. A link is enough.
+- **One shelf for scattered video.** Local files, cloud files, direct links and six platforms side by side.
+- **A library that follows you** (with an account). Same videos and resume positions on every device.
+- **A better player than the browser default.** Resume, Continue watching, speed, PiP and keyboard control.
 
 **For the operator**
-- **About zero running cost** at any number of users.
-- **About zero operations.** There is nothing to scale, patch, back up or monitor.
-- **No data liability.**
-- **Trivial publishing.** Edit `data/library.json`, push, and the site updates.
-- **Easy to white-label.** Change the name, the colour tokens in `css/base.css` and the starter catalogue.
+- **Still about zero running cost** at small scale. Every service fits a free plan.
+- **Choose your own footprint.** Each tier is opt-in, and local-only mode remains fully supported.
+- **Usage insight, if wanted.** First-party analytics with an admin report, and no third-party tracker.
+- **Safer publishing.** Catalogue changes are validated before they go live.
+- **Easy to white-label.** Name, colour tokens in `css/base.css`, starter catalogue and config.
 
-### 6. Target audiences
+### 7. Target audiences
 
-1. **Individuals** who want a private place to collect their own clips and favourite online videos.
-2. **Educators and trainers** who want to send learners a link that opens a curated, pre-loaded set of lessons in a distraction-free player.
+1. **Individuals** who want a private place for their own clips and favourite online videos, now optionally across devices.
+2. **Educators and trainers** who want a curated, pre-loaded set of lessons in a distraction-free player. Cloud hosting means lessons no longer have to live on YouTube.
 3. **Small teams** that need a lightweight onboarding or demo "video shelf" without IT infrastructure.
-4. **Social-media creators and marketers** who want to gather TikTok, Instagram, Facebook and YouTube pieces in one place for review. The newly added portrait support suits this group.
-5. **Developers and agencies** looking for an MIT-licensed, framework-free player to fork or embed.
-6. **Privacy-sensitive users** (journalists, clinicians, field staff) reviewing footage locally.
+4. **Social-media creators and marketers** collecting TikTok, Instagram, Facebook and YouTube pieces for review.
+5. **Developers and agencies** looking for an MIT-licensed, framework-free player, now with a reference serverless backend.
+6. **Privacy-sensitive users** reviewing footage locally. Local-only mode serves them unchanged.
 
-### 7. Business model
+### 8. Business model
 
 | Dimension | Current state |
 |---|---|
 | Price | Free |
 | Revenue | None |
-| Users | Unknown (no analytics, no accounts) |
-| Customer data held | None |
-| Running cost | About zero (free static hosting) |
+| Users | Unknown. Measurable once the Worker is deployed and visitors consent |
+| Customer data held | None on the live site. Account, history and consented analytics data once the Worker is on |
+| Running cost | About zero (GitHub Pages, Cloudflare and Cloudinary free plans). Cloudinary storage and bandwidth are the first limit to be reached |
 | Development cost | Maintainer time |
 | Distribution | Public GitHub Pages URL plus a forkable repository |
 
-### 8. Competitive position
+### 9. Competitive position
 
 | Alternative | Reelio's advantage | Reelio's disadvantage |
 |---|---|---|
-| Desktop players (VLC, QuickTime) | No install. Mixes local files and online links in one library. | Limited by browser storage and codecs. |
-| Cloud video (YouTube, Vimeo, Drive, Dropbox) | Nothing uploaded, no account. Aggregates across platforms. | No sync across devices and no private sharing. |
-| Self-hosted servers (Plex, Jellyfin) | No server to run. | No transcoding, multi-user support or large-library capacity. |
-| Bookmarks or a playlist doc | Playable library with thumbnails, search and resume. | Same: links are still per-browser. |
+| Desktop players (VLC, QuickTime) | No install. Mixes local, cloud and online videos in one library. | Limited by browser storage and codecs. |
+| Cloud video (YouTube, Vimeo, Drive, Dropbox) | Aggregates across platforms. Local-only option with no account. | Small cloud limit (100 MB per file, 20 per day). No sharing or permissions. |
+| Self-hosted servers (Plex, Jellyfin) | No server to run. Free hosting. | No transcoding or large-library capacity. Multi-user support is just separate accounts. |
+| Bookmarks or a playlist doc | Playable library with thumbnails, search, resume and, with an account, sync. | — |
 
-**Niche:** the private, zero-infrastructure video shelf that unifies local files and multi-platform links.
+**Niche:** the private-by-default, zero-infrastructure video shelf that unifies local files, small cloud uploads and multi-platform links, with optional sync.
 
-### 9. Constraints and risks
+### 10. Constraints and risks
 
 | Risk | Impact | Severity |
 |---|---|---|
-| **Data loss.** Clearing site data, switching browsers or Safari's storage eviction removes the whole library. There is no export or backup. | Users lose uploads and curated lists with no warning or recovery. | **High** |
-| **No cross-device access.** The library lives in one browser on one device. | Limits the "my library" promise. | High |
-| **No usage insight.** | The operator can't tell whether anyone uses the product or which features matter. | High (for any growth decision) |
-| **Third-party embed dependence.** Six platforms control whether their embeds keep working. Private, region-locked or age-restricted content fails. | Silent breakage of links already saved. | Medium |
-| **Starter-catalogue positioning.** The default content is 4 YouTube music videos. | First impression reads as a music playlist, not a private library or training tool. Embedding is permitted, but the catalogue depends on those uploads staying public. | Medium |
-| **Catalogue updates don't reach returning visitors.** Each entry is added once per browser. Editing an existing entry changes nothing for people who already have it. | Fixes to titles or links only reach new visitors. | Medium |
-| **Codec limits.** WebM doesn't play in Safari, and there is no transcoding. | Some uploads won't play for some users. | Low–Medium |
-| **Shared links are not real sharing.** `#video=<id>` only works if the recipient already has that video, which in practice means bundled items only. | Users may expect sharing that doesn't exist. | Low–Medium |
-| **Out-of-date documentation.** Parts of `README.md` predate the four newest platforms. | Confuses forkers and stakeholders. | Low |
+| **Anonymous uploads (by design).** Anyone can upload to the operator's Cloudinary account with no account, quota or server record. The preset name is public, so it can also be scripted from outside the app. Uploaders lose the ability to delete after about 10 minutes. | Free-plan quota exhaustion, unexpected cost, and hosting of unlawful or abusive content under the operator's account, with no record of who uploaded what. | **High**. Accepted in exchange for zero-friction uploads. Mitigations are Tier 0 items 1, 3 and 4 |
+| **Personal-data obligations.** With the Worker on, the operator holds account, history and analytics data, including IP-derived location. | Legal exposure if retention, consent or deletion stop working as `privacy.html` says. | Medium–High |
+| **Data loss for local videos.** "This browser" videos are still lost when site data is cleared or evicted, and there is still no export. The safety notice now warns users. | Lost uploads and curated lists for local-only users. | Medium (was High) |
+| **Content moderation.** Signed-in users can upload arbitrary video (20 per day, 100 MB each). There are no reporting or review tools. | Takedown requests or terms-of-service action against the operator's Cloudinary account. | Medium |
+| **Free-plan ceilings.** Cloudinary storage and bandwidth, plus D1 and Worker request limits. | Uploads or playback fail when limits are hit, with no paid plan in place. | Medium |
+| **Third-party embed dependence.** Six platforms control whether embeds keep working. | Silent breakage of saved links. | Medium |
+| **Starter-catalogue positioning.** Still 4 YouTube music videos. | First impression reads as a music playlist, not a private library or training tool. | Medium |
+| **Catalogue updates don't reach returning visitors.** Each entry is added once per browser. | Fixes only reach new visitors. The validator now warns when an id no longer matches its link. | Medium |
+| **Unmerged, undeployed work.** Three new services exist only on a branch and have only been tested locally. | Integration problems on first deploy (OAuth origins, CORS, secrets). | Medium |
+| **Codec limits.** WebM doesn't play in Safari, and there is no transcoding for local files. | Some uploads won't play for some users. Cloud videos can be delivered in other formats. | Low–Medium |
+| **Shared links are not real sharing.** `#video=<id>` only works if the recipient already has the video. | Users may expect sharing that doesn't exist. | Low–Medium |
 
 ---
 
-## Part B: Recommended improvements
+## Part B: Progress and recommended improvements
 
-The recommendations are grouped by goal and tagged with **impact** and **effort**. Every item in tiers 1–2 keeps the zero-backend, zero-cost model intact.
+### What the previous plan delivered
 
-### Tier 1: Protect users and learn from them (do first)
+| # (Nov plan) | Item | Status |
+|---|---|---|
+| 2 | Privacy-respecting analytics | **Done.** First-party, consent-based, via the Worker rather than a hosted tool. |
+| 3 | Data-safety messaging | **Done.** One-time notice plus a non-persistent-storage warning. |
+| 4 | Refresh the documentation | **Done.** `README.md` covers all platforms, cloud, accounts and analytics. |
+| 8 | Continue watching and progress indicators | **Done.** |
+| 13 | Catalogue validation in CI | **Done.** Blocks the deploy. It also fixed the `"Majboor "` title. |
+| Tier 4 | Opt-in sync | **Built** (free), as accounts with a synced library rather than bring-your-own storage. |
+| 1, 5–7, 9–12, 14, 15 | Export/import, PWA, playlists, subtitles, collections, link previews, accessibility, catalogue versioning, catalogue re-positioning, broken-embed detection | Not started. |
+
+### Tier 0: Launch the new layer safely (do first)
 
 | # | Improvement | Why | Impact | Effort |
 |---|---|---|---|---|
-| 1 | **Export / import library** to a file. Links and metadata always; uploaded files optionally, as a zip. | Removes the biggest risk (data loss). Also gives a manual way to move a library between devices and to share a curated list. | High | Medium |
-| 2 | **Privacy-respecting, cookieless analytics** (for example Plausible, GoatCounter or Cloudflare Web Analytics) counting page views and key events such as upload, add-URL and play by provider. Disclose this in a short privacy note. | Without numbers, no later decision can be justified. A cookieless tool preserves the privacy promise. | High | Low |
-| 3 | **Data-safety messaging**: a one-time notice that videos live only in this browser, a reminder to export, and a visible warning when persistent storage was not granted. | Sets correct expectations and reduces surprise losses. | Medium | Low |
-| 4 | **Refresh the documentation**: bring `README.md` up to date with all six platforms. | Accurate docs are the product's storefront for forkers. | Low | Low |
+| 1 | **Harden the anonymous upload preset** in the Cloudinary console: allow video formats only, set the maximum file size to 100 MB, keep a fixed folder (`reelio`) so anonymous files are easy to review, and turn on Cloudinary's moderation add-on if the budget allows. | Anonymous uploads stay, so the preset settings are the only guard on them. | High | Low |
+| 2 | **Deploy the Worker and run an end-to-end check** on the real origin: Google sign-in, signed upload and delete, sync across two devices, consent banner, nightly job, admin report. | The services are unproven outside local development. | High | Low–Medium |
+| 3 | **Set Cloudinary usage alerts** and record which free-plan limits apply. | The first cost or outage will come from Cloudinary, not hosting. | Medium | Low |
+| 4 | **Basic abuse handling**: a contact or report address in `privacy.html`, and a regular review of the anonymous `reelio` folder in the Cloudinary Media Library. | Hosting anonymous user video brings takedown obligations, and those uploads leave no server record to search. | Medium | Low |
+| 4b | **Worker-signed guest uploads** (later, if abuse or cost appears): signed-out uploads go through the Worker with a per-visitor/IP daily quota and a server record, and the uploader can delete from that browser at any time. This allows the public preset to be deleted while keeping anonymous uploads. | Keeps the no-account upload but closes the open preset. | Medium | Medium |
 
-### Tier 2: Make the product stickier (no backend)
+### Tier 1: Protect users and learn from them
 
 | # | Improvement | Why | Impact | Effort |
 |---|---|---|---|---|
-| 5 | **Installable app (PWA)**: web app manifest, icons and an offline shell via a service worker. | Home-screen presence and offline viewing of uploaded videos. This plays directly to the private-library strength. | High | Medium |
-| 6 | **Playlists, tags and favourites.** | Turns a flat list into an organised library. Essential for the educator and creator audiences. | High | Medium |
-| 7 | **Subtitles (WebVTT/SRT) for uploaded videos.** | Accessibility, language learning and training compliance. | Medium | Medium |
-| 8 | **"Continue watching" row and watched/progress indicators** on cards. | Surfaces the existing resume feature, which is currently invisible until a video is opened. | Medium | Low |
-| 9 | **Shareable curated collections**: encode a list of online links in a URL or a downloadable file that another visitor can import in one click. | Gives real sharing for online content without a server, and creates a word-of-mouth growth loop. | High | Medium |
-| 10 | **Better link previews**: Open Graph / Twitter meta tags and a preview image. | Every shared Reelio link currently unfurls as plain text in chat and social apps. | Medium | Low |
-| 11 | **Accessibility review**: keyboard focus order in dialogs, screen-reader labels on the player, colour-contrast check in both themes. | Required for education and public-sector use, and broadens the audience. | Medium | Low–Medium |
+| 5 | **Export / import library** to a file (links and metadata always, local files optionally as a zip). | Still the only protection for local-only users, who are the privacy-first core audience. | High | Medium |
+| 6 | **Define 3–5 success metrics** in the admin report (weekly returning visitors, uploads by target, plays by provider, sign-in rate). | Analytics exist, so decisions can now use data. Decide what to watch before the data arrives. | High | Low |
+| 7 | **Accessibility review** of dialogs, the consent banner, the player and both themes. | Required for education and public-sector use. More dialogs exist now. | Medium | Low–Medium |
+
+### Tier 2: Make the product stickier
+
+| # | Improvement | Why | Impact | Effort |
+|---|---|---|---|---|
+| 8 | **Playlists, tags and favourites** (synced when signed in). | Turns a flat list into an organised library. Essential for educators and creators. | High | Medium |
+| 9 | **Shareable collections**: with an account, a public read-only link to a list of cloud and online videos. Without one, a URL or file with the links. | Real sharing, and a word-of-mouth growth loop. The backend now makes the public link possible. | High | Medium |
+| 10 | **Installable app (PWA)** with an offline shell. | Home-screen presence and offline viewing of local videos. | High | Medium |
+| 11 | **Subtitles (WebVTT/SRT)** for uploaded and cloud videos. | Accessibility, language learning and training compliance. | Medium | Medium |
+| 12 | **Link previews** (Open Graph / Twitter meta tags and image). | Shared Reelio links still unfurl as plain text. | Medium | Low |
 
 ### Tier 3: Strengthen the operator's workflow
 
 | # | Improvement | Why | Impact | Effort |
 |---|---|---|---|---|
-| 12 | **Catalogue versioning**: let a catalogue entry carry a version so updated titles, links or thumbnails propagate to existing visitors, while deletions by users are still respected. | Today the operator's main activity (curating the catalogue) only reaches new visitors. | Medium | Low–Medium |
-| 13 | **Catalogue validation in CI**: a GitHub Action that checks `data/library.json` for valid JSON, unique ids, supported URLs and stray whitespace (one current title, `"Majboor "`, has a trailing space). | Prevents a broken push from blanking the starter library for everyone. | Medium | Low |
-| 14 | **Re-position the starter catalogue** around the chosen audience: for example a short product tour, a sample upload, and one example per supported platform. | The first visit should demonstrate the product's range, not one genre of content. | Medium | Low |
-| 15 | **Broken-embed detection**: flag saved embeds that no longer load and offer to remove or replace them. | Reduces silent breakage from third-party platforms. | Low–Medium | Medium |
+| 13 | **Re-position the starter catalogue** around the chosen audience, for example a product tour, a cloud sample and one example per platform. The Cloudinary tag feature allows this without commits. | The first visit should show the product's range. | Medium | Low |
+| 14 | **Catalogue versioning** so updated entries reach existing visitors while user deletions are still respected. | Curation still only reaches new visitors. | Medium | Low–Medium |
+| 15 | **Broken-embed detection.** | Reduces silent breakage from third-party platforms. | Low–Medium | Medium |
+| 16 | **Automated Worker tests** (route smoke tests against `wrangler dev` in CI). | The backend handles personal data and deletes. It currently has only manual verification. | Medium | Medium |
 
-### Tier 4: Optional monetisation (only once Tier 1 analytics show demand)
+### Tier 4: Optional monetisation (only once analytics show demand)
+
+The account system and cloud storage now make paid tiers technically realistic.
 
 | Option | Description | Fits audience | Keeps privacy promise? |
 |---|---|---|---|
-| **Organisation catalogues (SaaS)** | Hosted, branded instances with a managed starter catalogue and simple admin UI for schools or teams. Playback stays client-side. | Educators, small teams | Yes |
-| **Opt-in sync** | Paid sync across devices, or free "bring your own storage" (Google Drive, Dropbox, OneDrive). Local-only remains the default. | Individuals, creators | Yes, if opt-in and clearly disclosed |
-| **White-label licensing and support** | Paid customisation, themes, integration into training portals or intranets. | Agencies, companies | Yes |
+| **Paid storage tier** | Larger files, higher daily quota and more storage than the free limits, billed per user. Covers Cloudinary costs as usage grows. | Individuals, creators | Yes, if local-only stays free |
+| **Organisation catalogues (SaaS)** | Hosted, branded instances with a managed catalogue, shared collections and the admin report. | Educators, small teams | Yes |
+| **White-label licensing and support** | Customisation, themes, integration into training portals or intranets. | Agencies, companies | Yes |
 | **Sponsorship / donations** | GitHub Sponsors, Open Collective. | Developer community | Yes |
 
-Advertising is **not** recommended. It conflicts with the privacy positioning, which is the product's main differentiator.
+Advertising is still **not** recommended. It conflicts with the privacy positioning and would need third-party tracking that the consent model is designed to avoid.
 
 ### Suggested roadmap
 
 | Phase | Timeframe | Items | Success signal |
 |---|---|---|---|
-| **1. Foundation** | Weeks 1–3 | 1, 2, 3, 4, 13 | Analytics live. Export used. No reports of lost libraries. |
-| **2. Retention** | Weeks 4–8 | 5, 6, 8, 10, 14 | Share of returning visitors rises. PWA installs observed. |
-| **3. Growth** | Weeks 9–14 | 7, 9, 11, 12, 15 | Collections shared and imported. Traffic from shared links appears. |
-| **4. Decide on monetisation** | After ~3 months of data | Tier 4 | Pick one model only if adoption justifies it. |
+| **0. Safe launch** | Week 1 | 1, 2, 3, 4 (4b only if needed) | Branch merged. Worker live. Preset hardened. Anonymous and signed-in uploads both work on the real site. |
+| **1. Foundation** | Weeks 2–4 | 5, 6, 7 | Export used. First month of consented analytics collected. |
+| **2. Retention** | Weeks 5–9 | 8, 10, 12, 13 | Returning visitors and sign-in rate rise. PWA installs observed. |
+| **3. Growth** | Weeks 10–15 | 9, 11, 14, 15, 16 | Collections shared and opened. Traffic from shared links appears. |
+| **4. Decide on monetisation** | After ~3 months of data | Tier 4 | Pick one model only if adoption justifies it, starting with the paid storage tier if Cloudinary usage nears free limits. |
 
 ---
 
 ## Key facts at a glance
 
-- **Product:** private, browser-based video library and player
-- **Sources supported:** device uploads, direct video links, YouTube, Vimeo, TikTok, Facebook, Instagram, Google Drive
-- **Stage:** working and deployed, MIT open source
-- **Infrastructure / running cost:** static hosting only, about zero
-- **User data held by operator:** none
-- **Revenue / users:** none recorded
-- **Biggest risk:** user libraries can be lost, with no export or backup
-- **Highest-value next steps:** export/import, privacy-friendly analytics, installable app, playlists
+- **Product:** private-by-default, browser-based video library and player with optional cloud storage, accounts and analytics
+- **Sources supported:** browser-stored uploads, cloud uploads (Cloudinary, up to 100 MB, anonymous or signed in), direct video links, YouTube, Vimeo, TikTok, Facebook, Instagram, Google Drive
+- **Stage:** local-only version live (MIT open source). Cloud, account and analytics layer built on a branch and not yet deployed
+- **Infrastructure / running cost:** GitHub Pages + Cloudflare Worker/D1 + Cloudinary, all on free plans, about zero at small scale
+- **User data held by operator:** none today. Accounts, history and consented analytics once the Worker is live (retention 30/180 days, as listed in `privacy.html`)
+- **Revenue / users:** none recorded yet. Measurement is ready to switch on
+- **Biggest risk:** abuse and cost from anonymous cloud uploads (accepted by design). Next is the lack of export for local-only users
+- **Highest-value next steps:** harden the anonymous upload preset, deploy and verify the Worker, export/import, playlists, shareable collections

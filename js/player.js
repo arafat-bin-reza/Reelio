@@ -31,6 +31,7 @@ let scrubbing = false;
 let hideTimer = null;
 let onClose = () => {};
 let onPlaybackEvent = () => {};
+let pendingSave = Promise.resolve(); // last position/completion write, awaited before onClose
 
 // Watch accounting for the current open (one "session" per open).
 const watch = {
@@ -314,7 +315,8 @@ function onEnded() {
   if (current && !current.embed) {
     current.lastPosition = 0;
     current.positionAt = Date.now();
-    updateVideo(current.id, { lastPosition: 0, positionAt: current.positionAt }).catch(() => {});
+    current.completedAt = current.positionAt;
+    pendingSave = updateVideo(current.id, { lastPosition: 0, positionAt: current.positionAt, completedAt: current.completedAt }).catch(() => {});
     heartbeat({ ended: true });
     watch.lastTime = null;
   }
@@ -521,14 +523,22 @@ function scheduleHide() {
 function cleanup({ keepOpen = false } = {}) {
   const { video, iframe, stage } = els;
   clearTimeout(hideTimer);
-  if (current && !current.embed && !video.ended) {
-    const pos = Math.floor(video.currentTime || 0);
-    if (pos > 0) updateVideo(current.id, { lastPosition: pos, positionAt: Date.now() }).catch(() => {});
-  }
+  let saving = pendingSave;
   if (current) {
     heartbeat();
     const duration = Number.isFinite(video.duration) ? video.duration : current.duration;
-    emit('close', { completed: !current.embed && !!duration && watch.maxPosition >= duration * 0.9 });
+    const completed = !current.embed && !!duration && watch.maxPosition >= duration * 0.9;
+    if (!current.embed && !video.ended) {
+      const pos = Math.floor(video.currentTime || 0);
+      const patch = pos > 0 ? { lastPosition: pos, positionAt: Date.now() } : {};
+      if (completed) patch.completedAt = Date.now(); // reached 90 %: counts as watched
+      if (Object.keys(patch).length) {
+        Object.assign(current, patch);
+        const id = current.id;
+        saving = saving.then(() => updateVideo(id, patch)).catch(() => {});
+      }
+    }
+    emit('close', { completed });
   }
   stopWatch();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -547,5 +557,6 @@ function cleanup({ keepOpen = false } = {}) {
   }
   const closed = current;
   current = null;
-  if (!keepOpen) onClose(closed);
+  // Let the final position save land before the library re-reads the DB (it is a read-then-write).
+  if (!keepOpen) saving.then(() => onClose(closed));
 }

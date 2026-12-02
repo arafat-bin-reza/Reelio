@@ -59,6 +59,22 @@
       <span id="storage-label" class="muted"></span>
     </div>
 
+    <div id="safety-notice" class="notice" role="note" hidden>
+      <svg class="notice-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2 2 21h20L12 2z"/><path d="M12 9v5M12 17.5v.01"/></svg>
+      <div class="notice-body">
+        <p id="safety-text"></p>
+        <div class="notice-actions">
+          <button type="button" class="btn btn-sm" id="safety-persist" hidden>Keep my videos</button>
+          <button type="button" class="btn btn-sm" id="safety-dismiss">Got it</button>
+        </div>
+      </div>
+    </div>
+
+    <section id="continue" class="continue" aria-labelledby="continue-title" hidden>
+      <h2 id="continue-title">Continue watching</h2>
+      <div id="continue-row" class="continue-row"></div>
+    </section>
+
     <section id="library" class="grid" aria-label="Video library"></section>
 
     <div id="empty-state" class="empty hidden">

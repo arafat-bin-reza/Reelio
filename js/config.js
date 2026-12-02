@@ -6,14 +6,16 @@
 // Cloudinary
 
 // Master switch for cloud uploads. With the Worker configured (API_BASE + GOOGLE_CLIENT_ID) and the user signed
-// in, uploads are SIGNED by the Worker. Otherwise, when uploadPreset is set, they use the unsigned preset.
+// in, uploads are SIGNED by the Worker. Otherwise (no Worker, or signed out), when uploadPreset is set, they use
+// the unsigned preset.
 export const CLOUD_ENABLED = true;
 
 export const CLOUDINARY = {
   cloudName: 'jdef8ixr',
   // Unsigned preset (Settings → Upload → Upload presets). The account uses Dynamic folders, so the
   // preset sets `asset_folder: reelio`; the client does not send a folder.
-  // Once the Worker is deployed and sign-in works, delete this preset in the console and set this to ''.
+  // Also used for anonymous (signed-out) uploads while the Worker is on. Set to '' (and delete the preset in
+  // the console) to require sign-in for cloud uploads.
   uploadPreset: 'reelio_unsigned',
   // Path segment used for thumbnails. Inline by default; once the named transformation `reelio_thumb`
   // exists and Strict transformations is on, change this to 't_reelio_thumb'.
@@ -40,7 +42,7 @@ export function isCloudListEnabled() {
 
 // e.g. 'https://reelio-api.<account>.workers.dev' (no trailing slash). For local development use
 // 'http://localhost:8787' together with `npx wrangler dev` in worker/.
-export const API_BASE = '';
+export const API_BASE = 'https://reelio-api.mixtape-audit-collector.workers.dev';
 
 // Google OAuth client id (type Web) from the Google Cloud console. Empty = sign-in hidden.
 export const GOOGLE_CLIENT_ID = '';

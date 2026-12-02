@@ -7,6 +7,8 @@ import { providerLabel } from './online.js';
 import { canDeleteFromCloud, deleteByToken, seedIdFor } from './cloudinary.js';
 
 const PLACEHOLDER = './assets/thumbs/placeholder.svg';
+const RESUME_MIN = 5; // same rule as player.js: resumable when more than 5 s in and more than 5 s from the end
+const CONTINUE_MAX = 12;
 const SOURCE_LABEL = { bundled: 'Bundled', upload: 'Uploaded', online: 'Online', cloud: 'Cloud' };
 
 const PLAY_SVG =
@@ -38,6 +40,8 @@ export function initLibrary(options) {
     search: options.search,
     filterSource: options.filterSource,
     sortOrder: options.sortOrder,
+    continueSection: options.continueSection || null,
+    continueRow: options.continueRow || null,
   };
   onPlay = options.onPlay || onPlay;
   onChange = options.onChange || onChange;
@@ -78,17 +82,61 @@ export function initLibrary(options) {
     }
   });
 
+  // "Continue watching" row: compact cards that only play.
+  els.continueRow?.addEventListener('click', (event) => {
+    const item = event.target.closest('[data-id]');
+    if (item) onPlay(item.dataset.id);
+  });
+
   // Fallback to the placeholder when a thumbnail URL fails to load.
-  els.grid.addEventListener(
-    'error',
-    (event) => {
-      const img = event.target;
-      if (img.tagName === 'IMG' && img.src !== new URL(PLACEHOLDER, location.href).href) {
-        img.src = PLACEHOLDER;
-      }
-    },
-    true
-  );
+  const onImgError = (event) => {
+    const img = event.target;
+    if (img.tagName === 'IMG' && img.src !== new URL(PLACEHOLDER, location.href).href) {
+      img.src = PLACEHOLDER;
+    }
+  };
+  els.grid.addEventListener('error', onImgError, true);
+  els.continueRow?.addEventListener('error', onImgError, true);
+}
+
+/** Resume fraction (0..1) for a partially watched direct video, or null. */
+function resumeFraction(video) {
+  if (video.embed || !video.duration || !(video.lastPosition > RESUME_MIN)) return null;
+  if (video.lastPosition >= video.duration - RESUME_MIN) return null;
+  return Math.min(1, video.lastPosition / video.duration);
+}
+
+function progressHtml(video) {
+  const fraction = resumeFraction(video);
+  if (fraction !== null) {
+    return `<span class="card-progress" role="progressbar" aria-label="Watched ${Math.round(fraction * 100)}%" aria-valuenow="${Math.round(fraction * 100)}" aria-valuemin="0" aria-valuemax="100"><span style="width:${(fraction * 100).toFixed(1)}%"></span></span>`;
+  }
+  if (video.completedAt && !video.embed) return '<span class="card-watched" title="Watched to the end">Watched</span>';
+  return '';
+}
+
+function renderContinue() {
+  const { continueSection, continueRow } = els;
+  if (!continueSection || !continueRow) return;
+  const filtered = state.query || state.source !== 'all';
+  const items = filtered
+    ? []
+    : state.videos
+        .filter((v) => resumeFraction(v) !== null)
+        .sort((a, b) => (b.positionAt || 0) - (a.positionAt || 0))
+        .slice(0, CONTINUE_MAX);
+  continueSection.hidden = items.length === 0;
+  continueRow.innerHTML = items
+    .map((v) => {
+      const title = escapeHtml(v.title || 'Untitled');
+      const left = formatTime(Math.max(0, v.duration - v.lastPosition));
+      return `<button type="button" class="continue-card" data-id="${escapeHtml(v.id)}" aria-label="Resume ${title}, ${left} left">
+        <span class="continue-thumb"><img src="${escapeHtml(thumbSrc(v))}" alt="" loading="lazy" decoding="async">${progressHtml(v)}</span>
+        <span class="continue-title" title="${title}">${title}</span>
+        <span class="continue-meta">${left} left</span>
+      </button>`;
+    })
+    .join('');
 }
 
 // Searches are reported once typing settles: only the query length and the number of matches, never the text.
@@ -173,6 +221,7 @@ function cardHtml(video) {
         <img src="${escapeHtml(thumbSrc(video))}" alt="" loading="lazy" decoding="async">
         <span class="${badgeClass}">${badge}</span>
         ${duration}
+        ${progressHtml(video)}
         <span class="play-icon">${PLAY_SVG}</span>
       </button>
       <div class="card-body">
@@ -191,6 +240,7 @@ function cardHtml(video) {
 function render() {
   const list = visibleVideos();
   els.grid.innerHTML = list.map(cardHtml).join('');
+  renderContinue();
 
   const total = state.videos.length;
   const hasFilters = state.query || state.source !== 'all';

@@ -1,0 +1,26 @@
+name: Validate library
+
+# Checks data/library.json on pull requests and on pushes to other branches, so problems show up before main
+# (the Pages deploy in deploy.yml runs the same check and refuses to publish a broken file).
+
+on:
+  pull_request:
+    paths: ['data/library.json', '.github/scripts/validate-library.mjs', 'worker/src/providers.js']
+  push:
+    branches-ignore: [main]
+    paths: ['data/library.json', '.github/scripts/validate-library.mjs', 'worker/src/providers.js']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Validate data/library.json
+        run: node .github/scripts/validate-library.mjs

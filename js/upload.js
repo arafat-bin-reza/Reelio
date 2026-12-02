@@ -202,8 +202,10 @@ export function initUpload({ dialog, fileInput, browseBtn, dropZone, dropOverlay
         mode === 'signin'
           ? 'Sign in to upload to the cloud. Without signing in, videos are saved in this browser only.'
           : chosen === 'cloud'
-            ? `Cloud: up to ${formatBytes(CLOUDINARY.maxBytes)}, stored on Cloudinary and streamed from there.`
-            : 'This browser: the file stays private on this device and works offline.';
+            ? `Cloud: up to ${formatBytes(CLOUDINARY.maxBytes)}, stored on Cloudinary and streamed from there.${
+                mode === 'unsigned' ? ' Without signing in, you can delete it from the app only for about 10 minutes.' : ''
+              }`
+            : 'This browser: the file stays private on this device and works offline, but it is lost if this site’s data is cleared.';
     }
   };
   radios.forEach((r) =>

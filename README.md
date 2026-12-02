@@ -5,7 +5,7 @@ Reelio is a lightweight video player built with HTML, CSS, and JavaScript. Uploa
 ## Features
 
 - **Library grid** with thumbnails, duration, source badges, search, filter and sort.
-- **Custom player**: play/pause, seek with buffered indicator, volume, playback speed, picture‑in‑picture, fullscreen, keyboard shortcuts, and resume‑where‑you‑left‑off.
+- **Custom player**: play/pause, seek with buffered indicator, volume, playback speed, picture‑in‑picture, fullscreen, keyboard shortcuts, and resume‑where‑you‑left‑off, with a **Continue watching** row, progress bars on cards and a "Watched" marker.
 - **Upload from your device**: file picker or drag‑and‑drop. Choose **This browser** (the file is stored as a Blob in IndexedDB and never leaves your machine) or **Cloud** (the file is uploaded to Cloudinary, up to 100 MB, with progress, cancel and retry).
 - **Optional accounts** (Google sign-in through a small Cloudflare Worker): the same library and resume positions on every device, permanent cloud deletes, and a History view of what you watched and uploaded.
 - **Optional, consent-based analytics** with an admin-only visitor report (`admin.html`). Nothing is tracked unless the visitor allows it.
@@ -33,9 +33,9 @@ All settings are public values in `js/config.js` (never put secrets there: the r
 
 | Setting | Effect |
 |---|---|
-| `CLOUD_ENABLED`, `CLOUDINARY.cloudName`, `CLOUDINARY.uploadPreset` | Cloud uploads with an **unsigned** preset (no server). |
+| `CLOUD_ENABLED`, `CLOUDINARY.cloudName`, `CLOUDINARY.uploadPreset` | Cloud uploads with an **unsigned** preset (no server). With the Worker on, the preset is used for anonymous (signed-out) uploads; leave it empty to require sign-in. |
 | `CLOUDINARY.defaultTag` | Videos with this tag in Cloudinary become default videos for every visitor. |
-| `API_BASE`, `GOOGLE_CLIENT_ID` | Turn on the Worker: sign-in, signed uploads, sync, history, analytics, visitor report. Once set, cloud uploads require sign-in; delete the unsigned preset. |
+| `API_BASE`, `GOOGLE_CLIENT_ID` | Turn on the Worker: sign-in, signed uploads, sync, history, analytics, visitor report. Signed-in uploads are signed by the Worker (quota, permanent delete); signed-out visitors still upload anonymously while `uploadPreset` is set. |
 
 ## Privacy
 
@@ -117,6 +117,14 @@ Edit `data/library.json`. Each entry needs a unique `id`, a `title` and a `url` 
 ```
 
 Alternatively, set `CLOUDINARY.defaultTag` in `js/config.js` (for example `reelio-default`), unrestrict *Resource list* under Cloudinary Settings → Security, and tag videos in the Media Library: they are added for every visitor without a commit. The title comes from the video's Caption, falling back to the file name. The resource list is public, so tag only videos meant to be public.
+
+Check the file before pushing (the deploy runs the same check and refuses to publish a broken file):
+
+```bash
+node .github/scripts/validate-library.mjs
+```
+
+It fails on invalid JSON, duplicate or missing ids, unsupported URLs, titles with stray spaces and wrongly typed fields, and warns about softer problems such as an id that does not match its YouTube link.
 
 Entries are added to a visitor's library once per browser, keyed by `id`. Changing an existing entry will not update libraries that already contain it; give it a new `id` instead. Keep files committed to the repo small; GitHub blocks files over 100 MB.
 

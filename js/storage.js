@@ -8,6 +8,7 @@ const VISITOR_KEY = 'vp:visitorId'; // random analytics id, created only after c
 const CONSENT_KEY = 'vp:analyticsConsent'; // 'granted' | 'denied'
 const QUEUE_KEY = 'vp:apiQueue'; // undelivered keepalive requests (analytics, watch heartbeats)
 const QUEUE_MAX = 50;
+const NOTICES_KEY = 'vp:notices'; // { [noticeId]: true } for dismissed one-time notices
 
 const DEFAULT_SETTINGS = Object.freeze({
   volume: 1,
@@ -70,6 +71,18 @@ export function addSeededIds(ids) {
   const set = getSeededIds();
   ids.forEach((id) => set.add(id));
   write(SEEDED_KEY, [...set]);
+}
+
+// --- One-time notices
+
+export function isNoticeDismissed(id) {
+  const notices = read(NOTICES_KEY, {});
+  return !!(notices && notices[id]);
+}
+
+export function dismissNotice(id) {
+  const notices = read(NOTICES_KEY, {});
+  write(NOTICES_KEY, { ...(notices && typeof notices === 'object' ? notices : {}), [id]: true });
 }
 
 // --- Session (sign-in)

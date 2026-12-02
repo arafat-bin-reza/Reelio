@@ -24,6 +24,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # A broken data/library.json would blank the default library for every visitor, so it blocks the deploy.
+      - name: Validate data/library.json
+        run: node .github/scripts/validate-library.mjs
+
       - name: Configure Pages
         uses: actions/configure-pages@v5
 

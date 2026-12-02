@@ -2,8 +2,8 @@
 // and (when config.js enables them) cloud uploads, sign-in and library sync, analytics consent and history.
 
 import { openDB, getAllVideos, addVideo, putVideo, updateVideo, deleteVideo } from './db.js';
-import { loadSettings, saveSettings, getSeededIds, addSeededIds } from './storage.js';
-import { initLibrary, refreshLibrary, getVideoById } from './library.js';
+import { loadSettings, saveSettings, getSeededIds, addSeededIds, isNoticeDismissed, dismissNotice } from './storage.js';
+import { initLibrary, refreshLibrary, getVideoById, getVideos } from './library.js';
 import { initPlayer, openVideo, closePlayer, isOpen as playerIsOpen } from './player.js';
 import { initUpload, refreshUploadTarget } from './upload.js';
 import { initUrlDialog, parseVideoUrl, makeEmbed, embedThumbnail } from './online.js';
@@ -127,24 +127,94 @@ async function seedFromCloudinaryTag() {
 // ---------------------------------------------------------------------------
 // Storage meter
 
-async function updateStorageMeter() {
+/** Whether the browser promised not to evict this site's storage. Unknown (no API) counts as persisted. */
+async function storagePersisted() {
+  try {
+    return navigator.storage?.persisted ? await navigator.storage.persisted() : true;
+  } catch {
+    return true;
+  }
+}
+
+async function updateStorageMeter(videos = getVideos()) {
   const label = $('#storage-label');
+  label.title = '';
   if (!navigator.storage?.estimate) {
     label.textContent = '';
     return;
   }
   try {
     const { usage = 0, quota = 0 } = await navigator.storage.estimate();
-    if (!quota) {
-      label.textContent = `Storage used: ${formatBytes(usage)}`;
-      return;
+    let text = quota
+      ? `Storage: ${formatBytes(usage)} of ~${formatBytes(quota)} (${(usage / quota) * 100 < 1 ? '<1' : Math.round((usage / quota) * 100)}%)`
+      : `Storage used: ${formatBytes(usage)}`;
+    if (videos.some((v) => v.source === 'upload') && !(await storagePersisted())) {
+      text += ' · not persistent';
+      label.title = 'Your browser may delete videos saved in this browser when the device runs low on space.';
     }
-    const pct = (usage / quota) * 100;
-    label.textContent = `Storage: ${formatBytes(usage)} of ~${formatBytes(quota)} (${pct < 1 ? '<1' : Math.round(pct)}%)`;
-    if (pct > 90) toast('Browser storage is almost full. Delete some uploaded videos to free space.', 'warning', 6000);
+    label.textContent = text;
+    if (quota && (usage / quota) * 100 > 90) toast('Browser storage is almost full. Delete some uploaded videos to free space.', 'warning', 6000);
   } catch {
     label.textContent = '';
   }
+}
+
+// ---------------------------------------------------------------------------
+// Data-safety notice: videos saved to "This browser" live only on this device.
+
+async function updateSafetyNotice(videos = getVideos()) {
+  const box = $('#safety-notice');
+  const local = videos.filter((v) => v.source === 'upload');
+  if (!local.length) {
+    box.hidden = true;
+    return;
+  }
+  const persisted = await storagePersisted();
+  // Separate ids so the stronger "not persistent" warning still appears if the milder note was dismissed.
+  const id = persisted ? 'local-only' : 'not-persistent';
+  if (isNoticeDismissed(id)) {
+    box.hidden = true;
+    return;
+  }
+  const one = local.length === 1;
+  let text = `${one ? 'The video' : `The ${local.length} videos`} you saved to “This browser” ${one ? 'is' : 'are'} stored only on this device. Clearing this site's data deletes ${one ? 'it' : 'them'}, and ${one ? 'it does' : 'they do'} not appear on your other devices.`;
+  if (!persisted) text += ` Your browser has not granted persistent storage, so it may also delete ${one ? 'it' : 'them'} on its own when space runs low.`;
+  const mode = cloudMode();
+  if (mode === 'signed' || mode === 'unsigned') text += ' Choose Cloud when uploading to keep a copy online.';
+  else if (mode === 'signin') text += ' Sign in to upload to the cloud and keep a copy online.';
+  $('#safety-text').textContent = text;
+  $('#safety-persist').hidden = persisted || !navigator.storage?.persist;
+  box.dataset.notice = id;
+  box.hidden = false;
+}
+
+function initSafetyNotice() {
+  $('#safety-dismiss').addEventListener('click', () => {
+    dismissNotice($('#safety-notice').dataset.notice);
+    $('#safety-notice').hidden = true;
+  });
+  $('#safety-persist').addEventListener('click', async () => {
+    let granted = false;
+    try {
+      granted = await navigator.storage.persist();
+    } catch {
+      /* ignore */
+    }
+    toast(
+      granted
+        ? 'Done. Your browser will keep these videos unless you clear this site’s data.'
+        : 'Your browser declined. Browsers grant this more readily to sites you bookmark, install or visit often; a cloud copy is the safest option.',
+      granted ? 'success' : 'warning',
+      6000
+    );
+    updateSafetyNotice();
+    updateStorageMeter();
+  });
+}
+
+function onLibraryChange(videos) {
+  updateStorageMeter(videos);
+  updateSafetyNotice(videos);
 }
 
 // ---------------------------------------------------------------------------
@@ -179,13 +249,15 @@ function routeFromHash() {
 }
 
 // ---------------------------------------------------------------------------
-// Cloud upload transport: signed through the Worker when signed in, else the unsigned preset.
+// Cloud upload transport: signed through the Worker when signed in, else the unsigned preset (anonymous
+// uploads, also allowed while the Worker is on as long as the preset is set).
 
 /** 'signed' | 'unsigned' | 'signin' (cloud needs sign-in first) | null (cloud off). */
 function cloudMode() {
   if (!CLOUD_ENABLED) return null;
-  if (isAuthConfigured()) return isSignedIn() ? 'signed' : 'signin';
-  return isCloudConfigured() ? 'unsigned' : null;
+  if (isAuthConfigured() && isSignedIn()) return 'signed';
+  if (isCloudConfigured()) return 'unsigned';
+  return isAuthConfigured() ? 'signin' : null;
 }
 
 async function cloudUpload(file, { onProgress, signal, meta }) {
@@ -410,6 +482,7 @@ let lastUserId = null;
 async function onUserChanged(user) {
   renderAccount(user);
   refreshUploadTarget();
+  updateSafetyNotice(); // its cloud hint depends on sign-in
   const id = user?.id || null;
   if (id === lastUserId) return;
   const previous = lastUserId;
@@ -567,8 +640,10 @@ async function main() {
     search: $('#search'),
     filterSource: $('#filter-source'),
     sortOrder: $('#sort-order'),
+    continueSection: $('#continue'),
+    continueRow: $('#continue-row'),
     onPlay: playById,
-    onChange: updateStorageMeter,
+    onChange: onLibraryChange,
     onEvent: (e) => track(e.type, e),
     remote: remoteHooks,
   });
@@ -634,6 +709,7 @@ async function main() {
 
   initHistory({ dialog: $('#history-dialog'), onPlay: playById });
   initPrivacy();
+  initSafetyNotice();
   initAccountMenu();
 
   // Open buttons (header + empty state)
@@ -666,8 +742,7 @@ async function main() {
     }
   });
 
-  await refreshLibrary();
-  await updateStorageMeter();
+  await refreshLibrary(); // also updates the storage meter and safety notice via onChange
   track('view', { detail: { view: hashVideoId() ? 'player' : 'library' } });
 
   routeFromHash();
