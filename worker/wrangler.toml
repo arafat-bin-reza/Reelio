@@ -22,7 +22,7 @@ GOOGLE_CLIENT_ID = "1073012524370-n8c9g55g0vks8ed4c2q1f1ve3tto7637.apps.googleus
 # public repo: `npx wrangler secret put ADMIN_EMAILS` (comma-separated).
 CLOUDINARY_CLOUD_NAME = "jdef8ixr"
 # Public API key from the Cloudinary console (API Keys). The matching secret is a Worker secret.
-CLOUDINARY_API_KEY = ""
+CLOUDINARY_API_KEY = "663224829953755"
 MAX_UPLOAD_BYTES = "104857600"
 DAILY_UPLOAD_LIMIT = "20"
 DAILY_UPLOAD_BYTES = "1073741824"
