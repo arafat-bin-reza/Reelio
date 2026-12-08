@@ -45,7 +45,7 @@ export function isCloudListEnabled() {
 export const API_BASE = 'https://reelio-api.mixtape-audit-collector.workers.dev';
 
 // Google OAuth client id (type Web) from the Google Cloud console. Empty = sign-in hidden.
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '1073012524370-n8c9g55g0vks8ed4c2q1f1ve3tto7637.apps.googleusercontent.com';
 
 export function isApiConfigured() {
   return !!API_BASE;

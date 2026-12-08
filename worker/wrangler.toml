@@ -17,7 +17,7 @@ migrations_dir = "migrations"
 # Comma-separated origins allowed to call the API. "http://localhost:*" allows any local port.
 ALLOWED_ORIGINS = "https://arafat-bin-reza.github.io,http://localhost:*,http://127.0.0.1:*"
 # Google OAuth client id (type Web), same value as GOOGLE_CLIENT_ID in js/config.js.
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "1073012524370-n8c9g55g0vks8ed4c2q1f1ve3tto7637.apps.googleusercontent.com"
 # Admin emails (visitor report, all-users audit tab) are a Worker SECRET, not a var, so they stay out of this
 # public repo: `npx wrangler secret put ADMIN_EMAILS` (comma-separated).
 CLOUDINARY_CLOUD_NAME = "jdef8ixr"
